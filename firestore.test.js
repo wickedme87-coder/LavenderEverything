@@ -596,3 +596,66 @@ test("Favored play styles, pet birthdays, and in-chat meetup proposals (Pending 
   );
 });
 
+test("Walk logs: owner create/list/update-notes/delete succeed; cross-user & empty routes denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 5000);
+  const startedAt = Date.now() - 900000;
+  const endedAt = Date.now() - 10000;
+
+  const validWalkPayload = {
+    userId: ALICE_UID,
+    petId: "pet_alice",
+    petName: "Sunny",
+    dateKey: "2026-11-28",
+    startedAtMillis: startedAt,
+    endedAtMillis: endedAt,
+    durationSeconds: 890,
+    distanceMeters: 1245.5,
+    routePoints: [
+      { lat: 37.7685, lng: -122.4216, timestampMillis: startedAt },
+      { lat: 37.7701, lng: -122.4232, timestampMillis: endedAt },
+    ],
+    notes: "Morning loop around Dolores Park",
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("walk_logs").doc("walk_1").set(validWalkPayload)
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("walk_logs").get()
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("walk_logs").doc("walk_1").update({
+      notes: "Great loose-leash heel today!",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Unauthenticated & cross-user access denied
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("walk_logs").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("walk_logs").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("walk_logs").doc("walk_1").delete()
+  );
+
+  // Empty routePoints denied
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("walk_logs").doc("walk_empty").set({
+      ...validWalkPayload,
+      routePoints: [],
+    })
+  );
+
+  // Owner delete succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("walk_logs").doc("walk_1").delete()
+  );
+});
+
+

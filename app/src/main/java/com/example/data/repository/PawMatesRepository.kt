@@ -14,9 +14,11 @@ import com.example.data.model.PetActivityLog
 import com.example.data.model.PetMatch
 import com.example.data.model.PetProfile
 import com.example.data.model.PetSwipe
+import com.example.data.model.PetWalkLog
 import com.example.data.model.PlayActivity
 import com.example.data.model.SavedPet
 import com.example.data.model.UserProfile
+import com.example.data.model.WalkPoint
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -178,6 +180,22 @@ class PawMatesRepository(
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(PetActivityLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    logStreamError(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    fun observeWalkLogs(userId: String): Flow<List<PetWalkLog>> = flow {
+        require(userId.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$userId/walk_logs"
+        emitAll(
+            db.collection("users").document(userId).collection("walk_logs")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(PetWalkLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error ->
                     logStreamError(error, OperationType.LIST, path, userId)
@@ -1232,6 +1250,143 @@ class PawMatesRepository(
             handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
+    }
+
+    suspend fun saveWalkLog(
+        pet: PetProfile?,
+        dateKey: String,
+        startedAtMillis: Long,
+        endedAtMillis: Long,
+        durationSeconds: Long,
+        distanceMeters: Double,
+        routePoints: List<WalkPoint>,
+        notes: String
+    ): Result<PetWalkLog> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/walk_logs"
+        return try {
+            val uid = requireUserId()
+            require(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateKey)) { "Invalid walk date" }
+            require(routePoints.isNotEmpty()) { "At least one GPS location point is required" }
+
+            val safePetId = (pet?.id?.takeIf { it.isNotBlank() } ?: "pet_$uid")
+                .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                .take(128)
+            val safePetName = pet?.name?.trim()?.takeIf { it.isNotEmpty() }?.take(40) ?: "My Pup"
+            val safeStart = startedAtMillis.coerceAtLeast(1L)
+            val safeEnd = endedAtMillis.coerceAtLeast(safeStart)
+            val safeDuration = durationSeconds.coerceIn(1L, 43_200L)
+            val safeDistance = distanceMeters.coerceIn(0.0, 200_000.0)
+            val safeNotes = notes.trim().take(200)
+            val sampledPoints = downsampleWalkPoints(routePoints, maxPoints = 250)
+                .map { pt ->
+                    WalkPoint(
+                        lat = pt.lat.coerceIn(-90.0, 90.0),
+                        lng = pt.lng.coerceIn(-180.0, 180.0),
+                        timestampMillis = pt.timestampMillis.coerceAtLeast(1L)
+                    )
+                }
+
+            val walkRef = db.collection("users").document(uid).collection("walk_logs").document()
+            docPath = walkRef.path
+
+            val serializedPoints = sampledPoints.map { pt ->
+                mapOf(
+                    "lat" to pt.lat,
+                    "lng" to pt.lng,
+                    "timestampMillis" to pt.timestampMillis
+                )
+            }
+
+            val payload = mapOf(
+                "userId" to uid,
+                "petId" to safePetId,
+                "petName" to safePetName,
+                "dateKey" to dateKey,
+                "startedAtMillis" to safeStart,
+                "endedAtMillis" to safeEnd,
+                "durationSeconds" to safeDuration,
+                "distanceMeters" to safeDistance,
+                "routePoints" to serializedPoints,
+                "notes" to safeNotes.ifBlank { null },
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            walkRef.set(payload).await()
+
+            Result.success(
+                PetWalkLog(
+                    id = walkRef.id,
+                    userId = uid,
+                    petId = safePetId,
+                    petName = safePetName,
+                    dateKey = dateKey,
+                    startedAtMillis = safeStart,
+                    endedAtMillis = safeEnd,
+                    durationSeconds = safeDuration,
+                    distanceMeters = safeDistance,
+                    routePoints = sampledPoints,
+                    notes = safeNotes
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateWalkNotes(walkId: String, notes: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/walk_logs/$walkId"
+        return try {
+            val uid = requireUserId()
+            val safeId = walkId.trim()
+            require(safeId.isNotBlank()) { "Walk ID is required" }
+            val walkRef = db.collection("users").document(uid).collection("walk_logs").document(safeId)
+            docPath = walkRef.path
+            walkRef.update(
+                mapOf(
+                    "notes" to notes.trim().take(200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteWalkLog(walkId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/walk_logs/$walkId"
+        return try {
+            val uid = requireUserId()
+            require(walkId.isNotBlank()) { "Walk ID is required" }
+            val walkRef = db.collection("users").document(uid).collection("walk_logs").document(walkId)
+            docPath = walkRef.path
+            walkRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private fun downsampleWalkPoints(points: List<WalkPoint>, maxPoints: Int): List<WalkPoint> {
+        if (points.size <= maxPoints) return points
+        val result = ArrayList<WalkPoint>(maxPoints)
+        val step = (points.size - 1).toDouble() / (maxPoints - 1).toDouble()
+        for (i in 0 until maxPoints - 1) {
+            val idx = (i * step).toInt().coerceIn(0, points.lastIndex)
+            result.add(points[idx])
+        }
+        result.add(points.last())
+        return result
     }
 
     private fun logStreamError(

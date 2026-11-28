@@ -19,18 +19,26 @@ import com.example.data.model.PetMatch
 import com.example.data.model.PetProfile
 import com.example.data.model.PetSize
 import com.example.data.model.PetSwipe
+import com.example.data.model.PetWalkLog
+import com.example.data.model.PlayActivity
 import com.example.data.model.RecommendationContextSummary
 import com.example.data.model.RecommendationFeed
 import com.example.data.model.RecommendedPetMatch
 import com.example.data.model.SavedPet
 import com.example.data.model.UserProfile
+import com.example.data.model.WalkPoint
 import com.example.data.repository.PawMatesRepository
 import kotlin.math.abs
 import com.example.notifications.NotificationPreferences
 import com.example.notifications.PawMatesNotificationHelper
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,6 +50,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 sealed interface UiState<out T> {
@@ -51,6 +60,17 @@ sealed interface UiState<out T> {
 }
 
 enum class DiscoverMode { MAP, CARDS }
+
+data class ActiveWalkState(
+    val isTracking: Boolean = false,
+    val isPaused: Boolean = false,
+    val isSaving: Boolean = false,
+    val startedAtMillis: Long = 0L,
+    val elapsedSeconds: Long = 0L,
+    val distanceMeters: Double = 0.0,
+    val routePoints: List<WalkPoint> = emptyList(),
+    val hasGpsLock: Boolean = false
+)
 
 class PawMatesViewModel(
     private val repository: PawMatesRepository,
@@ -70,6 +90,8 @@ class PawMatesViewModel(
     private var roomsBaselineCaptured = false
     private val knownRoomSnapshots = mutableMapOf<String, RoomAlertSnapshot>()
     private var activeChatRoomId: String? = null
+    private var walkTimerJob: Job? = null
+    private var walkLocationJob: Job? = null
 
     private val _notificationPrefs = MutableStateFlow(
         appContext?.let { PawMatesNotificationHelper.loadPreferences(it) } ?: NotificationPreferences()
@@ -96,6 +118,12 @@ class PawMatesViewModel(
 
     private val _recentMatchRoom = MutableStateFlow<MatchRoom?>(null)
     val recentMatchRoom: StateFlow<MatchRoom?> = _recentMatchRoom.asStateFlow()
+
+    private val _activeWalkState = MutableStateFlow(ActiveWalkState())
+    val activeWalkState: StateFlow<ActiveWalkState> = _activeWalkState.asStateFlow()
+
+    private val _selectedWalkForOverlay = MutableStateFlow<PetWalkLog?>(null)
+    val selectedWalkForOverlay: StateFlow<PetWalkLog?> = _selectedWalkForOverlay.asStateFlow()
 
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
@@ -150,6 +178,13 @@ class PawMatesViewModel(
             )
         }
         .toUiState("Failed to load daily activity logs")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val walkLogsState: StateFlow<UiState<List<PetWalkLog>>> = repository.observeWalkLogs(currentUserId)
+        .map { list ->
+            list.sortedByDescending { it.startedAtMillis }
+        }
+        .toUiState("Failed to load walk history")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
     private val swipesFlow: Flow<List<PetSwipe>> = repository.observeSwipes(currentUserId)
@@ -525,7 +560,7 @@ class PawMatesViewModel(
     }
 
     fun refreshLocation(context: Context) {
-        _hasLocationPermission.value = LocationAndParksService.hasCoarseLocationPermission(context)
+        _hasLocationPermission.value = LocationAndParksService.hasAnyLocationPermission(context)
         viewModelScope.launch {
             val resolved = LocationAndParksService.resolveCurrentLocation(context)
             _currentLocation.value = resolved
@@ -875,6 +910,227 @@ class PawMatesViewModel(
                 .onSuccess { _statusBanner.value = "Activity log removed" }
                 .onFailure { err -> _statusBanner.value = err.localizedMessage ?: "Couldn't delete log" }
         }
+    }
+
+    fun startWalk(context: Context? = appContext) {
+        if (_activeWalkState.value.isTracking) return
+        val ctx = context ?: appContext ?: return
+        val hasPermission = LocationAndParksService.hasAnyLocationPermission(ctx)
+        _hasLocationPermission.value = hasPermission
+
+        val now = System.currentTimeMillis()
+        walkTimerJob?.cancel()
+        walkLocationJob?.cancel()
+
+        _activeWalkState.value = ActiveWalkState(
+            isTracking = true,
+            isPaused = false,
+            isSaving = false,
+            startedAtMillis = now,
+            elapsedSeconds = 0L,
+            distanceMeters = 0.0,
+            routePoints = emptyList(),
+            hasGpsLock = false
+        )
+
+        walkTimerJob = viewModelScope.launch {
+            while (isActive) {
+                delay(1000L)
+                _activeWalkState.update { state ->
+                    if (state.isTracking && !state.isPaused) {
+                        state.copy(elapsedSeconds = state.elapsedSeconds + 1L)
+                    } else {
+                        state
+                    }
+                }
+            }
+        }
+
+        if (hasPermission) {
+            walkLocationJob = viewModelScope.launch {
+                LocationAndParksService.observeWalkLocationUpdates(ctx)
+                    .catch { err ->
+                        Log.w(TAG, "Walk GPS stream stopped", err)
+                    }
+                    .collect { incomingPoint ->
+                        _activeWalkState.update { state ->
+                            if (!state.isTracking || state.isPaused) return@update state
+                            val existing = state.routePoints
+                            if (existing.isEmpty()) {
+                                _currentLocation.value = GeoPoint(
+                                    latitude = incomingPoint.lat,
+                                    longitude = incomingPoint.lng,
+                                    neighborhoodLabel = "Live Walk GPS",
+                                    isLiveGps = true
+                                )
+                                state.copy(
+                                    routePoints = listOf(incomingPoint),
+                                    hasGpsLock = true
+                                )
+                            } else {
+                                val last = existing.last()
+                                val segmentMeters = LocationAndParksService.exactDistanceMeters(
+                                    last.lat, last.lng,
+                                    incomingPoint.lat, incomingPoint.lng
+                                )
+                                val dtSeconds = ((incomingPoint.timestampMillis - last.timestampMillis) / 1000.0)
+                                    .coerceAtLeast(1.0)
+                                val maxReasonableMove = (dtSeconds * 25.0).coerceAtLeast(120.0)
+                                if (segmentMeters >= 2.5 && segmentMeters <= maxReasonableMove) {
+                                    _currentLocation.value = GeoPoint(
+                                        latitude = incomingPoint.lat,
+                                        longitude = incomingPoint.lng,
+                                        neighborhoodLabel = "Live Walk GPS",
+                                        isLiveGps = true
+                                    )
+                                    state.copy(
+                                        distanceMeters = state.distanceMeters + segmentMeters,
+                                        routePoints = existing + incomingPoint,
+                                        hasGpsLock = true
+                                    )
+                                } else {
+                                    state.copy(hasGpsLock = true)
+                                }
+                            }
+                        }
+                    }
+            }
+        }
+    }
+
+    fun togglePauseWalk() {
+        _activeWalkState.update { state ->
+            if (!state.isTracking) state else state.copy(isPaused = !state.isPaused)
+        }
+    }
+
+    fun discardActiveWalk() {
+        walkTimerJob?.cancel()
+        walkLocationJob?.cancel()
+        walkTimerJob = null
+        walkLocationJob = null
+        _activeWalkState.value = ActiveWalkState()
+        _statusBanner.value = "Walk discarded"
+    }
+
+    fun finishAndSaveWalk(
+        notes: String = "",
+        logToDailyActivity: Boolean = true,
+        onFinished: (PetWalkLog?) -> Unit = {}
+    ) {
+        val snapshot = _activeWalkState.value
+        if (!snapshot.isTracking || snapshot.isSaving) return
+
+        walkTimerJob?.cancel()
+        walkLocationJob?.cancel()
+        walkTimerJob = null
+        walkLocationJob = null
+
+        _activeWalkState.update { it.copy(isSaving = true, isPaused = true) }
+
+        viewModelScope.launch {
+            val endedAt = System.currentTimeMillis().coerceAtLeast(snapshot.startedAtMillis)
+            val safeDuration = snapshot.elapsedSeconds.coerceAtLeast(1L)
+            val anchor = _currentLocation.value
+            val finalRoute = if (snapshot.routePoints.isNotEmpty()) {
+                snapshot.routePoints
+            } else {
+                listOf(
+                    WalkPoint(
+                        lat = anchor.latitude,
+                        lng = anchor.longitude,
+                        timestampMillis = snapshot.startedAtMillis.coerceAtLeast(1L)
+                    )
+                )
+            }
+            val dateKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(endedAt))
+            val myPet = (myPetsState.value as? UiState.Success)?.data?.firstOrNull()
+
+            val saveResult = repository.saveWalkLog(
+                pet = myPet,
+                dateKey = dateKey,
+                startedAtMillis = snapshot.startedAtMillis,
+                endedAtMillis = endedAt,
+                durationSeconds = safeDuration,
+                distanceMeters = snapshot.distanceMeters,
+                routePoints = finalRoute,
+                notes = notes
+            )
+
+            saveResult.onSuccess { savedWalk ->
+                if (logToDailyActivity) {
+                    val mins = ((safeDuration + 30L) / 60L).toInt().coerceIn(1, 300)
+                    val distLabel = if (savedWalk.distanceMeters >= 1000.0) {
+                        String.format(Locale.US, "%.2f km", savedWalk.distanceMeters / 1000.0)
+                    } else {
+                        "${savedWalk.distanceMeters.toInt()} m"
+                    }
+                    val activityNotes = notes.trim().ifBlank { "GPS Walk ($distLabel)" }
+                    val energy = when {
+                        savedWalk.distanceMeters >= 2000.0 -> EnergyLevel.HIGH_ENERGY
+                        savedWalk.distanceMeters >= 700.0 -> EnergyLevel.MODERATE
+                        else -> EnergyLevel.CHILL
+                    }
+                    repository.logPetActivity(
+                        pet = myPet,
+                        dateKey = dateKey,
+                        durationMinutes = mins,
+                        energyLevel = energy,
+                        activityType = PlayActivity.TRAIL_WALK.label,
+                        notes = activityNotes
+                    )
+                }
+
+                _activeWalkState.value = ActiveWalkState()
+                _selectedWalkForOverlay.value = savedWalk
+                _statusBanner.value = "Walk saved! Viewing route map."
+                onFinished(savedWalk)
+            }.onFailure { err ->
+                _activeWalkState.update { it.copy(isSaving = false) }
+                _statusBanner.value = err.localizedMessage ?: "Couldn't save walk"
+                onFinished(null)
+            }
+        }
+    }
+
+    fun openWalkOverlay(walk: PetWalkLog?) {
+        _selectedWalkForOverlay.value = walk
+    }
+
+    fun updateWalkNotes(walkId: String, notes: String) {
+        viewModelScope.launch {
+            repository.updateWalkNotes(walkId, notes)
+                .onSuccess {
+                    _selectedWalkForOverlay.update { current ->
+                        if (current?.id == walkId) current.copy(notes = notes.trim().take(200)) else current
+                    }
+                    _statusBanner.value = "Walk notes updated"
+                }
+                .onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Couldn't update walk notes"
+                }
+        }
+    }
+
+    fun deleteWalkLog(walkId: String) {
+        viewModelScope.launch {
+            repository.deleteWalkLog(walkId)
+                .onSuccess {
+                    if (_selectedWalkForOverlay.value?.id == walkId) {
+                        _selectedWalkForOverlay.value = null
+                    }
+                    _statusBanner.value = "Walk removed"
+                }
+                .onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Couldn't delete walk"
+                }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        walkTimerJob?.cancel()
+        walkLocationJob?.cancel()
     }
 
     private fun <T> Flow<T>.toUiState(fallbackError: String): Flow<UiState<T>> =

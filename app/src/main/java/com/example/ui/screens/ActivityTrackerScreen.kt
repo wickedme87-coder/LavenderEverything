@@ -68,6 +68,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.EnergyLevel
 import com.example.data.model.PetActivityLog
 import com.example.data.model.PlayActivity
+import com.example.ui.components.SavedWalkHistoryCard
+import com.example.ui.components.WalkRouteMapOverlayDialog
+import com.example.ui.components.WalkTrackerCard
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.MeadowSage
 import com.example.ui.theme.TerracottaPrimary
@@ -112,6 +115,11 @@ fun ActivityTrackerScreen(
 ) {
     val myPetsState by viewModel.myPetsState.collectAsStateWithLifecycle()
     val activityLogsState by viewModel.activityLogsState.collectAsStateWithLifecycle()
+    val walkLogsState by viewModel.walkLogsState.collectAsStateWithLifecycle()
+    val activeWalk by viewModel.activeWalkState.collectAsStateWithLifecycle()
+    val selectedWalkForOverlay by viewModel.selectedWalkForOverlay.collectAsStateWithLifecycle()
+    val currentLocation by viewModel.currentLocation.collectAsStateWithLifecycle()
+    val nearbyParks by viewModel.nearbyParks.collectAsStateWithLifecycle()
     val petName = (myPetsState as? UiState.Success)?.data?.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: "Your Pup"
 
     var selectedMetric by rememberSaveable { mutableStateOf(ActivityChartMetric.DURATION) }
@@ -120,6 +128,17 @@ fun ActivityTrackerScreen(
     val dayBuckets = remember(activityLogsState) {
         val logs = (activityLogsState as? UiState.Success)?.data.orEmpty()
         buildLastSevenDayBuckets(logs)
+    }
+
+    val walkLogs = remember(walkLogsState) {
+        (walkLogsState as? UiState.Success)?.data.orEmpty()
+    }
+    val todayDateKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val todayWalks = remember(walkLogs, todayDateKey) {
+        walkLogs.filter { it.dateKey == todayDateKey }
+    }
+    val todayWalkDistanceMeters = remember(todayWalks) {
+        todayWalks.sumOf { it.distanceMeters }
     }
 
     Scaffold(
@@ -198,6 +217,24 @@ fun ActivityTrackerScreen(
                             .testTag("activity_tracker_list")
                     ) {
                         item {
+                            WalkTrackerCard(
+                                petName = petName,
+                                activeWalk = activeWalk,
+                                currentLocation = currentLocation,
+                                nearbyParks = nearbyParks,
+                                todayWalkDistanceMeters = todayWalkDistanceMeters,
+                                todayWalkCount = todayWalks.size,
+                                onStartWalk = { viewModel.startWalk() },
+                                onTogglePause = { viewModel.togglePauseWalk() },
+                                onFinishWalk = { viewModel.finishAndSaveWalk() },
+                                onDiscardWalk = { viewModel.discardActiveWalk() },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 600.dp)
+                            )
+                        }
+
+                        item {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -236,6 +273,40 @@ fun ActivityTrackerScreen(
                                     .fillMaxWidth()
                                     .widthIn(max = 600.dp)
                             )
+                        }
+
+                        if (walkLogs.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 600.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "GPS Walk Routes (${walkLogs.size})",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = "Tap to open map",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TerracottaPrimary
+                                    )
+                                }
+                            }
+
+                            items(walkLogs, key = { "walk_${it.id}" }) { walk ->
+                                SavedWalkHistoryCard(
+                                    walk = walk,
+                                    fallbackCenter = currentLocation,
+                                    onViewMap = { viewModel.openWalkOverlay(walk) },
+                                    onDelete = { viewModel.deleteWalkLog(walk.id) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 600.dp)
+                                )
+                            }
                         }
 
                         item {
@@ -333,6 +404,16 @@ fun ActivityTrackerScreen(
                 }
             )
         }
+    }
+
+    selectedWalkForOverlay?.let { completedWalk ->
+        WalkRouteMapOverlayDialog(
+            walk = completedWalk,
+            fallbackCenter = currentLocation,
+            nearbyParks = nearbyParks,
+            onSaveNotes = { updatedNotes -> viewModel.updateWalkNotes(completedWalk.id, updatedNotes) },
+            onDismiss = { viewModel.openWalkOverlay(null) }
+        )
     }
 }
 

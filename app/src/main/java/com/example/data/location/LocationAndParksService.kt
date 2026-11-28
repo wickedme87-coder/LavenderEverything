@@ -3,14 +3,22 @@ package com.example.data.location
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.example.data.model.DogPark
 import com.example.data.model.EnergyLevel
 import com.example.data.model.NearbyPetCandidate
 import com.example.data.model.PetSize
 import com.example.data.model.PlayActivity
+import com.example.data.model.WalkPoint
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -40,15 +48,30 @@ object LocationAndParksService {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun hasFineLocationPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun hasAnyLocationPermission(context: Context): Boolean =
+        hasFineLocationPermission(context) || hasCoarseLocationPermission(context)
+
     @SuppressLint("MissingPermission")
     suspend fun resolveCurrentLocation(context: Context): GeoPoint {
-        if (!hasCoarseLocationPermission(context)) {
+        if (!hasAnyLocationPermission(context)) {
             return DEFAULT_POINT
         }
         return try {
             val client = LocationServices.getFusedLocationProviderClient(context)
+            val priority = if (hasFineLocationPermission(context)) {
+                Priority.PRIORITY_HIGH_ACCURACY
+            } else {
+                Priority.PRIORITY_BALANCED_POWER_ACCURACY
+            }
             val lastLoc = client.lastLocation.await()
-                ?: client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null).await()
+                ?: client.getCurrentLocation(priority, null).await()
             if (lastLoc != null) {
                 GeoPoint(
                     latitude = lastLoc.latitude,
@@ -64,15 +87,78 @@ object LocationAndParksService {
         }
     }
 
-    fun distanceKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
-        val r = 6371.0
+    @SuppressLint("MissingPermission")
+    fun observeWalkLocationUpdates(context: Context): Flow<WalkPoint> = callbackFlow {
+        if (!hasAnyLocationPermission(context)) {
+            close()
+            return@callbackFlow
+        }
+
+        val client = LocationServices.getFusedLocationProviderClient(context)
+        val priority = if (hasFineLocationPermission(context)) {
+            Priority.PRIORITY_HIGH_ACCURACY
+        } else {
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        }
+
+        val request = LocationRequest.Builder(priority, 3000L)
+            .setMinUpdateIntervalMillis(1500L)
+            .setMinUpdateDistanceMeters(3f)
+            .build()
+
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                for (location in result.locations) {
+                    trySend(
+                        WalkPoint(
+                            lat = location.latitude,
+                            lng = location.longitude,
+                            timestampMillis = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        }
+
+        try {
+            client.lastLocation.addOnSuccessListener { lastLoc ->
+                if (lastLoc != null) {
+                    trySend(
+                        WalkPoint(
+                            lat = lastLoc.latitude,
+                            lng = lastLoc.longitude,
+                            timestampMillis = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+        } catch (se: SecurityException) {
+            close(se)
+            return@callbackFlow
+        } catch (e: Exception) {
+            close(e)
+            return@callbackFlow
+        }
+
+        awaitClose {
+            client.removeLocationUpdates(callback)
+        }
+    }
+
+    fun exactDistanceMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        val r = 6371000.0
         val dLat = Math.toRadians(lat2 - lat1)
         val dLng = Math.toRadians(lng2 - lng1)
         val a = sin(dLat / 2) * sin(dLat / 2) +
             cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
             sin(dLng / 2) * sin(dLng / 2)
         val c = 2 * atan2(sqrt(a), sqrt(1 - a))
-        return ((r * c) * 10.0).roundToInt() / 10.0
+        return r * c
+    }
+
+    fun distanceKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+        return ((exactDistanceMeters(lat1, lng1, lat2, lng2) / 1000.0) * 10.0).roundToInt() / 10.0
     }
 
     fun getNearbyParks(center: GeoPoint): List<DogPark> {

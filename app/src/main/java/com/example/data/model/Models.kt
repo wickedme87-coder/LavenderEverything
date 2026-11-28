@@ -573,3 +573,30 @@ data class BreedSuggestionAnalysis(
     val recommendations: List<BreedMatchRecommendation> = emptyList()
 )
 
+@Keep
+@IgnoreExtraProperties
+data class WalkPoint(
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val timestampMillis: Long = 0L
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PetWalkLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val petId: String = "",
+    val petName: String = "",
+    val dateKey: String = "",
+    val startedAtMillis: Long = 0L,
+    val endedAtMillis: Long = 0L,
+    val durationSeconds: Long = 0L,
+    val distanceMeters: Double = 0.0,
+    val routePoints: List<WalkPoint> = emptyList(),
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+

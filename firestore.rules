@@ -229,6 +229,25 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidWalkLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.petId is string && isValidId(data.petId) &&
+             data.petName is string && data.petName.size() >= 1 && data.petName.size() <= 40 &&
+             data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.startedAtMillis is int && data.startedAtMillis > 0 &&
+             data.endedAtMillis is int && data.endedAtMillis >= data.startedAtMillis &&
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 43200 &&
+             data.distanceMeters is number && data.distanceMeters >= 0 && data.distanceMeters <= 200000 &&
+             data.routePoints is list && data.routePoints.size() >= 1 && data.routePoints.size() <= 300 &&
+             data.routePoints[0] is map &&
+             data.routePoints[0].lat is number && data.routePoints[0].lat >= -90 && data.routePoints[0].lat <= 90 &&
+             data.routePoints[0].lng is number && data.routePoints[0].lng >= -180 && data.routePoints[0].lng <= 180 &&
+             data.routePoints[0].timestampMillis is int && data.routePoints[0].timestampMillis > 0 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if isOwner(userId);
@@ -346,6 +365,24 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'durationMinutes', 'energyLevel', 'activityType', 'notes', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      match /walk_logs/{walkId} {
+        allow get: if isOwner(userId) && isValidId(walkId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(walkId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'petId', 'petName', 'dateKey', 'startedAtMillis', 'endedAtMillis', 'durationSeconds', 'distanceMeters', 'routePoints', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'petId', 'petName', 'dateKey', 'startedAtMillis', 'endedAtMillis', 'durationSeconds', 'distanceMeters', 'routePoints', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidWalkLog(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(walkId) &&
+                         isValidWalkLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(walkId);
       }
     }
 

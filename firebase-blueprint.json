@@ -267,6 +267,26 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
       "required": ["userId", "petId", "petName", "dateKey", "durationMinutes", "energyLevel", "activityType", "createdAt", "updatedAt"]
+    },
+    "PetWalkLog": {
+      "title": "PetWalkLog",
+      "description": "GPS-tracked pet walk with route points, duration, and distance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the pet owner." },
+        "petId": { "type": "string", "description": "Pet ID associated with the walk." },
+        "petName": { "type": "string", "description": "Pet display name." },
+        "dateKey": { "type": "string", "description": "ISO local date string YYYY-MM-DD." },
+        "startedAtMillis": { "type": "integer", "description": "Walk start timestamp in epoch milliseconds." },
+        "endedAtMillis": { "type": "integer", "description": "Walk end timestamp in epoch milliseconds." },
+        "durationSeconds": { "type": "integer", "description": "Walk duration in seconds (1-43200)." },
+        "distanceMeters": { "type": "number", "description": "Total GPS distance walked in meters." },
+        "routePoints": { "type": "array", "description": "Ordered GPS route coordinates (lat, lng, timestampMillis)." },
+        "notes": { "type": "string", "description": "Optional walk notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "petId", "petName", "dateKey", "startedAtMillis", "endedAtMillis", "durationSeconds", "distanceMeters", "routePoints", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -297,6 +317,10 @@
     "/users/{userId}/activity_logs/{logId}": {
       "schema": { "$ref": "#/entities/PetActivityLog" },
       "description": "Daily pet playtime and energy level activity logs."
+    },
+    "/users/{userId}/walk_logs/{walkId}": {
+      "schema": { "$ref": "#/entities/PetWalkLog" },
+      "description": "GPS-tracked pet walk routes, durations, and distances."
     },
     "/discovery_pets/{petId}": {
       "schema": { "$ref": "#/entities/DiscoveryPet" },
