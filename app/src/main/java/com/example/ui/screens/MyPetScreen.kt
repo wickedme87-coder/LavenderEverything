@@ -85,6 +85,7 @@ import com.example.data.model.PetProfile
 import com.example.data.model.PetSize
 import com.example.data.model.PlayActivity
 import com.example.notifications.PawMatesNotificationHelper
+import com.example.ui.components.PayLinkSetupCard
 import com.example.ui.components.PetPhotoImage
 import com.example.ui.components.VerifiedPetBadge
 import com.example.ui.theme.MeadowSage
@@ -105,8 +106,10 @@ fun MyPetScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val myPetsState by viewModel.myPetsState.collectAsStateWithLifecycle()
+    val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val notificationPrefs by viewModel.notificationPrefs.collectAsStateWithLifecycle()
     val existingPet = (myPetsState as? UiState.Success)?.data?.firstOrNull()
+    val resolvedPayLink = userProfile?.payLink ?: existingPet?.payLink
 
     var hasNotifPermission by remember {
         mutableStateOf(PawMatesNotificationHelper.hasNotificationPermission(context))
@@ -861,6 +864,16 @@ fun MyPetScreen(
                 }
             }
 
+            PayLinkSetupCard(
+                savedPayLink = resolvedPayLink,
+                ownerName = userDisplayName.ifBlank { userEmail },
+                petName = petName.ifBlank { existingPet?.name.orEmpty() },
+                onSavePayLink = { url, onComplete ->
+                    viewModel.savePayLink(url, onComplete)
+                },
+                onStatusMessage = { msg -> viewModel.showMessageBanner(msg) }
+            )
+
             Button(
                 onClick = {
                     val safeName = petName.trim().ifBlank { "Sunny" }
@@ -886,7 +899,8 @@ fun MyPetScreen(
                             vaccinationDocProvided = vaccinationDocProvided,
                             vaccinationDocName = vaccinationDocName,
                             vaccinationDocUri = vaccinationDocUri,
-                            discoverable = discoverable
+                            discoverable = discoverable,
+                            payLink = resolvedPayLink
                         )
                     )
                 },

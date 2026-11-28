@@ -91,6 +91,7 @@ data class UserProfile(
     val userId: String = "",
     val displayName: String = "",
     val neighborhood: String = "Mission Dolores",
+    val payLink: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -123,6 +124,7 @@ data class PetProfile(
     val vaccinationDocName: String? = null,
     val vaccinationDocUri: String? = null,
     val discoverable: Boolean = true,
+    val payLink: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -160,6 +162,7 @@ data class DiscoveryPet(
     val vaccinationDocName: String? = null,
     val vaccinationDocUri: String? = null,
     val discoverable: Boolean = true,
+    val payLink: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -224,6 +227,8 @@ data class MatchRoom(
     val compatibilityScore: Long = 90L,
     val lastMessage: String? = null,
     val lastSenderId: String? = null,
+    val petAPayLink: String? = null,
+    val petBPayLink: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -233,6 +238,7 @@ data class MatchRoom(
     fun otherOwnerName(myUid: String): String = if (isInitiatedByMe(myUid)) petBOwnerName else petAOwnerName
     fun otherAvatarKey(myUid: String): String = if (isInitiatedByMe(myUid)) petBAvatarKey else petAAvatarKey
     fun isOtherPetVerified(myUid: String): Boolean = if (isInitiatedByMe(myUid)) petBVerified else petAVerified
+    fun otherPayLink(myUid: String): String? = if (isInitiatedByMe(myUid)) petBPayLink else petAPayLink
     fun canUserConfirm(myUid: String): Boolean =
         !mutualConfirmed && myUid in participantUids && myUid !in confirmedByUids
 
@@ -263,6 +269,7 @@ data class ChatMessage(
     val text: String = "",
     val messageType: String = "text",
     val parkName: String? = null,
+    val payLink: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
@@ -404,7 +411,8 @@ data class NearbyPetCandidate(
     val photoData: String? = null,
     val vaccinationDocProvided: Boolean = false,
     val vaccinationDocName: String? = null,
-    val vaccinationDocUri: String? = null
+    val vaccinationDocUri: String? = null,
+    val payLink: String? = null
 ) {
     fun hasVerifiedDocs(): Boolean =
         vaccineVerified && (vaccinationDocProvided || !vaccinationDocName.isNullOrBlank())

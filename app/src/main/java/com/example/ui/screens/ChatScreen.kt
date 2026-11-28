@@ -29,12 +29,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Park
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AssistChip
@@ -67,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +81,8 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.MatchRoom
 import com.example.data.model.PetAvatarCatalog
 import com.example.data.model.PetMatch
+import com.example.data.util.PayLinkHelper
+import com.example.ui.components.SharePayLinkDialog
 import com.example.ui.components.VerifiedPetBadge
 import com.example.ui.theme.MeadowSage
 import com.example.ui.viewmodel.PawMatesViewModel
@@ -97,15 +102,21 @@ fun ChatScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     val matchRoomsState by viewModel.matchRoomsState.collectAsStateWithLifecycle()
+    val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val myPetsState by viewModel.myPetsState.collectAsStateWithLifecycle()
     val messagesFlow = remember(roomId) { viewModel.observeChatMessages(roomId) }
     val messagesState by messagesFlow.collectAsStateWithLifecycle(initialValue = UiState.Loading)
 
     val room: MatchRoom? = (matchRoomsState as? UiState.Success)?.data?.firstOrNull { it.id == roomId }
     val myUid = viewModel.userId
+    val mySavedPayLink = userProfile?.payLink
+        ?: (myPetsState as? UiState.Success)?.data?.firstOrNull()?.payLink
 
     var draftText by rememberSaveable(roomId) { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
+    var showPayLinkDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
@@ -193,6 +204,27 @@ fun ChatScreen(
                 }
             },
             actions = {
+                val otherValidPayLink = room?.let { PayLinkHelper.normalizePayLink(it.otherPayLink(myUid)) }
+                if (room != null && room.mutualConfirmed && otherValidPayLink != null) {
+                    TextButton(
+                        onClick = {
+                            if (!PayLinkHelper.openPayLink(context, otherValidPayLink)) {
+                                viewModel.showMessageBanner("No browser or payment app found to open this link.")
+                            }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("chat_open_other_pay_link")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Payments,
+                            contentDescription = "Open owner pay link",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Pay")
+                    }
+                }
                 if (room != null && room.mutualConfirmed) {
                     TextButton(
                         onClick = { onPlanMeetup(room.toPetMatch(myUid)) },
@@ -319,7 +351,8 @@ fun ChatScreen(
         if (room.mutualConfirmed) {
             QuickIcebreakerStrip(
                 otherPetName = room.otherPetName(myUid),
-                onSelect = { prompt -> draftText = prompt }
+                onSelect = { prompt -> draftText = prompt },
+                onSharePayLinkClick = { showPayLinkDialog = true }
             )
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -452,6 +485,27 @@ fun ChatScreen(
             }
         }
     }
+
+    val activeRoom = room
+    if (showPayLinkDialog && activeRoom != null) {
+        SharePayLinkDialog(
+            initialUrl = mySavedPayLink,
+            otherOwnerName = activeRoom.otherOwnerName(myUid),
+            onDismiss = { showPayLinkDialog = false },
+            onSend = { url, note, saveToProfile ->
+                showPayLinkDialog = false
+                if (!isSending) {
+                    isSending = true
+                    if (saveToProfile) {
+                        viewModel.savePayLink(url)
+                    }
+                    viewModel.sendPayLinkInChat(activeRoom, url, note) {
+                        isSending = false
+                    }
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -558,7 +612,8 @@ private fun EmptyChatGuidance(
 @Composable
 private fun QuickIcebreakerStrip(
     otherPetName: String,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    onSharePayLinkClick: () -> Unit
 ) {
     val suggestions = remember(otherPetName) {
         listOf(
@@ -574,6 +629,23 @@ private fun QuickIcebreakerStrip(
             .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        AssistChip(
+            onClick = onSharePayLinkClick,
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Payments,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+            },
+            label = { Text("Pay Link", style = MaterialTheme.typography.labelSmall) },
+            colors = AssistChipDefaults.assistChipColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                leadingIconContentColor = MaterialTheme.colorScheme.primary
+            ),
+            modifier = Modifier.testTag("chat_send_pay_link_chip")
+        )
         suggestions.forEach { suggestion ->
             AssistChip(
                 onClick = { onSelect(suggestion) },
@@ -591,9 +663,93 @@ private fun ChatMessageBubble(
     message: ChatMessage,
     isMine: Boolean
 ) {
+    val context = LocalContext.current
     val timeText = remember(message.createdAt) {
         val date = message.createdAt?.toDate() ?: Date()
         SimpleDateFormat("h:mm a", Locale.getDefault()).format(date)
+    }
+
+    if (message.messageType == "pay_link") {
+        val validPayUrl = PayLinkHelper.normalizePayLink(message.payLink)
+        val providerLabel = validPayUrl?.let { PayLinkHelper.detectProviderLabel(it) } ?: "Payment Link"
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Payments,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "$providerLabel · Pet Care & Meetup Split",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${message.senderName} · $timeText",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (validPayUrl != null) {
+                    Text(
+                        text = validPayUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Button(
+                        onClick = {
+                            if (!PayLinkHelper.openPayLink(context, validPayUrl)) {
+                                // Fallback handled silently if no browser available
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("chat_message_open_pay_link_${message.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Open $providerLabel")
+                    }
+                }
+            }
+        }
+        return
     }
 
     if (message.messageType == "meetup_invite") {

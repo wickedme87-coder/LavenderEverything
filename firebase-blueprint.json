@@ -8,6 +8,7 @@
         "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
         "displayName": { "type": "string", "description": "Owner display name shown on playdate cards." },
         "neighborhood": { "type": "string", "description": "Owner neighborhood label." },
+        "payLink": { "type": "string", "description": "Optional HTTPS payment or tip link for in-person pet care and meetup splits." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
@@ -42,6 +43,7 @@
         "vaccinationDocName": { "type": "string", "description": "Display name or summary of attached vaccination document." },
         "vaccinationDocUri": { "type": "string", "description": "Content URI of attached vaccination document." },
         "discoverable": { "type": "boolean", "description": "Whether visible on community discovery." },
+        "payLink": { "type": "string", "description": "Optional HTTPS payment or tip link for in-person pet care and meetup splits." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
@@ -77,6 +79,7 @@
         "vaccinationDocName": { "type": "string", "description": "Display name or summary of attached vaccination document." },
         "vaccinationDocUri": { "type": "string", "description": "Content URI of attached vaccination document." },
         "discoverable": { "type": "boolean", "description": "True when visible on map discovery." },
+        "payLink": { "type": "string", "description": "Optional HTTPS payment or tip link for in-person pet care and meetup splits." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
@@ -143,6 +146,8 @@
         "compatibilityScore": { "type": "integer", "description": "Compatibility score 0-100." },
         "lastMessage": { "type": "string", "description": "Latest chat preview." },
         "lastSenderId": { "type": "string", "description": "UID of the sender of the latest message." },
+        "petAPayLink": { "type": "string", "description": "Optional HTTPS payment link for initiating pet owner." },
+        "petBPayLink": { "type": "string", "description": "Optional HTTPS payment link for matched pet owner." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
@@ -158,8 +163,9 @@
         "senderName": { "type": "string", "description": "Display name of the sender." },
         "participantUids": { "type": "array", "description": "Denormalized list of room participant UIDs (max 2)." },
         "text": { "type": "string", "description": "Message text content." },
-        "messageType": { "type": "string", "enum": ["text", "meetup_invite"], "description": "Message display type." },
+        "messageType": { "type": "string", "enum": ["text", "meetup_invite", "pay_link"], "description": "Message display type." },
         "parkName": { "type": "string", "description": "Optional park name for meetup invite messages." },
+        "payLink": { "type": "string", "description": "Optional validated HTTPS payment link attached to pay_link messages." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
       },
       "required": ["roomId", "senderId", "senderName", "participantUids", "text", "messageType", "createdAt"]

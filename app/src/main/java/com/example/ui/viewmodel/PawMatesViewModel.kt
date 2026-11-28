@@ -253,7 +253,8 @@ class PawMatesViewModel(
                     photoData = pet.photoData,
                     vaccinationDocProvided = pet.vaccinationDocProvided,
                     vaccinationDocName = pet.vaccinationDocName,
-                    vaccinationDocUri = pet.vaccinationDocUri
+                    vaccinationDocUri = pet.vaccinationDocUri,
+                    payLink = pet.payLink
                 )
             }
 
@@ -350,7 +351,8 @@ class PawMatesViewModel(
                     photoData = pet.photoData,
                     vaccinationDocProvided = pet.vaccinationDocProvided,
                     vaccinationDocName = pet.vaccinationDocName,
-                    vaccinationDocUri = pet.vaccinationDocUri
+                    vaccinationDocUri = pet.vaccinationDocUri,
+                    payLink = pet.payLink
                 )
             }
 
@@ -690,6 +692,46 @@ class PawMatesViewModel(
         }
     }
 
+    fun sendPayLinkInChat(
+        room: MatchRoom,
+        rawUrl: String,
+        note: String = "",
+        onSent: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.sendPayLinkMessage(
+                room = room,
+                payLink = rawUrl,
+                senderName = ownerDisplayName,
+                note = note
+            ).onSuccess {
+                _statusBanner.value = "Pay link shared in chat!"
+                onSent(true)
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Couldn't share pay link"
+                onSent(false)
+            }
+        }
+    }
+
+    fun savePayLink(rawUrl: String?, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateUserPayLink(rawUrl)
+                .onSuccess { normalized ->
+                    _statusBanner.value = if (normalized.isNullOrBlank()) {
+                        "Pay link removed"
+                    } else {
+                        "Pay link saved!"
+                    }
+                    onComplete(true)
+                }
+                .onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Couldn't save pay link"
+                    onComplete(false)
+                }
+        }
+    }
+
     fun toggleFavorite(candidate: NearbyPetCandidate) {
         val alreadySaved = candidate.id in savedPetIds.value
         viewModelScope.launch {
@@ -728,10 +770,12 @@ class PawMatesViewModel(
     fun saveMyPet(pet: PetProfile, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val loc = _currentLocation.value
+            val effectivePayLink = pet.payLink ?: userProfile.value?.payLink
             val enriched = pet.copy(
                 latitude = loc.latitude,
                 longitude = loc.longitude,
-                neighborhood = pet.neighborhood.ifBlank { loc.neighborhoodLabel }
+                neighborhood = pet.neighborhood.ifBlank { loc.neighborhoodLabel },
+                payLink = effectivePayLink
             )
             val result = repository.saveMyPet(enriched, ownerDisplayName)
             result.onSuccess {

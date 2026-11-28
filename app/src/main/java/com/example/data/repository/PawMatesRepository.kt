@@ -19,6 +19,7 @@ import com.example.data.model.PlayActivity
 import com.example.data.model.SavedPet
 import com.example.data.model.UserProfile
 import com.example.data.model.WalkPoint
+import com.example.data.util.PayLinkHelper
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -312,6 +313,7 @@ class PawMatesRepository(
             val cleanDocName = pet.vaccinationDocName?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
             val cleanDocUri = pet.vaccinationDocUri?.trim()?.takeIf { it.isNotEmpty() }?.take(500)
             val hasDocProvided = pet.vaccinationDocProvided || cleanDocName != null
+            val cleanPayLink = PayLinkHelper.normalizePayLink(pet.payLink)
 
             val exists = petRef.get().await().exists()
             if (!exists) {
@@ -340,6 +342,7 @@ class PawMatesRepository(
                     "vaccinationDocName" to cleanDocName,
                     "vaccinationDocUri" to cleanDocUri,
                     "discoverable" to pet.discoverable,
+                    "payLink" to cleanPayLink,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -369,6 +372,7 @@ class PawMatesRepository(
                     "vaccinationDocName" to (cleanDocName ?: FieldValue.delete()),
                     "vaccinationDocUri" to (cleanDocUri ?: FieldValue.delete()),
                     "discoverable" to pet.discoverable,
+                    "payLink" to (cleanPayLink ?: FieldValue.delete()),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 petRef.update(updatePayload).await()
@@ -406,6 +410,7 @@ class PawMatesRepository(
                     "vaccinationDocName" to cleanDocName,
                     "vaccinationDocUri" to cleanDocUri,
                     "discoverable" to pet.discoverable,
+                    "payLink" to cleanPayLink,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -436,6 +441,7 @@ class PawMatesRepository(
                     "vaccinationDocName" to (cleanDocName ?: FieldValue.delete()),
                     "vaccinationDocUri" to (cleanDocUri ?: FieldValue.delete()),
                     "discoverable" to pet.discoverable,
+                    "payLink" to (cleanPayLink ?: FieldValue.delete()),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 discoveryRef.update(discoveryUpdate).await()
@@ -514,6 +520,71 @@ class PawMatesRepository(
                 discoveryRef.update(updateFields).await()
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserPayLink(rawPayLink: String?): Result<String?> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val trimmed = rawPayLink?.trim().orEmpty()
+            val normalized = if (trimmed.isEmpty()) {
+                null
+            } else {
+                PayLinkHelper.normalizePayLink(trimmed)
+                    ?: return Result.failure(
+                        IllegalArgumentException("Enter a valid HTTPS pay link (for example https://paypal.me/yourname).")
+                    )
+            }
+
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            val userSnap = userRef.get().await()
+            if (userSnap.exists()) {
+                userRef.update(
+                    mapOf(
+                        "payLink" to (normalized ?: FieldValue.delete()),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val payload = mapOf(
+                    "userId" to uid,
+                    "displayName" to (auth.currentUser?.displayName?.trim()?.ifBlank { "Pet Owner" }?.take(60) ?: "Pet Owner"),
+                    "neighborhood" to "Mission Dolores",
+                    "payLink" to normalized,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                userRef.set(payload).await()
+            }
+
+            val userPets = db.collection("users").document(uid).collection("pets").get().await()
+            for (petDoc in userPets.documents) {
+                docPath = petDoc.reference.path
+                petDoc.reference.update(
+                    mapOf(
+                        "payLink" to (normalized ?: FieldValue.delete()),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                val discoveryRef = db.collection("discovery_pets").document(petDoc.id)
+                if (discoveryRef.get().await().exists()) {
+                    discoveryRef.update(
+                        mapOf(
+                            "payLink" to (normalized ?: FieldValue.delete()),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+
+            Result.success(normalized)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -628,9 +699,11 @@ class PawMatesRepository(
                     "activities" to candidate.activities.take(6),
                     "compatibilityScore" to candidate.compatibilityScore.toLong().coerceIn(0L, 100L),
                     "lastMessage" to initialMessage.take(300),
+                    "petAPayLink" to PayLinkHelper.normalizePayLink(myPet?.payLink),
+                    "petBPayLink" to PayLinkHelper.normalizePayLink(candidate.payLink),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
+                ).filterValues { it != null }
                 roomRef.set(roomPayload).await()
             } else {
                 val existingRoom = existingRoomSnap.toObject(
@@ -778,6 +851,61 @@ class PawMatesRepository(
                 roomUpdate["status"] = "meetup_planned"
             }
             roomRef.update(roomUpdate).await()
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun sendPayLinkMessage(
+        room: MatchRoom,
+        payLink: String,
+        senderName: String,
+        note: String = ""
+    ): Result<Unit> {
+        var docPath = "match_rooms/${room.id}/messages"
+        return try {
+            val uid = requireUserId()
+            require(room.id.isNotBlank()) { "Match room ID is missing" }
+            require(room.mutualConfirmed) { "Chat opens once both pet owners confirm the match." }
+            require(uid in room.participantUids) { "Only matched participants can message in this room." }
+            val safePayLink = PayLinkHelper.normalizePayLink(payLink)
+                ?: return Result.failure(IllegalArgumentException("Enter a valid HTTPS pay link."))
+
+            val provider = PayLinkHelper.detectProviderLabel(safePayLink)
+            val cleanSenderName = senderName.trim().ifBlank { "Pet Owner" }.take(60)
+            val cleanText = note.trim().ifBlank {
+                "Shared a $provider link for pet care / meetup split."
+            }.take(500)
+
+            val roomRef = db.collection("match_rooms").document(room.id)
+            val msgRef = roomRef.collection("messages").document()
+            docPath = msgRef.path
+
+            val msgPayload = mapOf(
+                "roomId" to room.id,
+                "senderId" to uid,
+                "senderName" to cleanSenderName,
+                "participantUids" to room.participantUids,
+                "text" to cleanText,
+                "messageType" to "pay_link",
+                "payLink" to safePayLink,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            msgRef.set(msgPayload).await()
+
+            docPath = roomRef.path
+            roomRef.update(
+                mapOf(
+                    "lastMessage" to "💳 Shared $provider Pay Link".take(300),
+                    "lastSenderId" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
 
             Result.success(Unit)
         } catch (e: CancellationException) {

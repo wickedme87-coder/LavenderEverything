@@ -658,4 +658,122 @@ test("Walk logs: owner create/list/update-notes/delete succeed; cross-user & emp
   );
 });
 
+test("Pay link: valid HTTPS links allowed across profile/pet/chat; non-HTTPS, javascript:, and cross-user writes denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+
+  // UserProfile with valid HTTPS payLink succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      neighborhood: "Mission Dolores",
+      payLink: "https://buy.stripe.com/test_123abc",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Updating user payLink to another valid HTTPS URL succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      payLink: "https://paypal.me/alicepups",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Non-HTTPS or javascript: scheme must fail
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      payLink: "http://paypal.me/alicepups",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      payLink: "javascript:alert(1)",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Cross-user update to Alice's payLink must fail
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).update({
+      payLink: "https://paypal.me/bobhijack",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Confirmed MatchRoom with pay_link ChatMessage succeeds; pay_link without valid HTTPS link fails
+  const roomId = "room_pay_link_test";
+  await assertSucceeds(
+    aliceDb.collection("match_rooms").doc(roomId).set({
+      participantUids: [ALICE_UID, BOB_UID],
+      confirmedByUids: [ALICE_UID],
+      mutualConfirmed: false,
+      status: "pending",
+      petAId: "pet_alice",
+      petAName: "Sunny",
+      petAOwnerId: ALICE_UID,
+      petAOwnerName: "Alice",
+      petAAvatarKey: "img_pet_golden",
+      petAPayLink: "https://paypal.me/alicepups",
+      petBId: "pet_bob",
+      petBName: "Waffles",
+      petBOwnerId: BOB_UID,
+      petBOwnerName: "Bob",
+      petBAvatarKey: "img_pet_corgi",
+      compatibilityScore: 94,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("match_rooms").doc(roomId).update({
+      confirmedByUids: [ALICE_UID, BOB_UID],
+      mutualConfirmed: true,
+      status: "confirmed",
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("match_rooms").doc(roomId).collection("messages").doc("msg_pay_ok").set({
+      roomId,
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      participantUids: [ALICE_UID, BOB_UID],
+      text: "Here is my pay link for today's park coffee split!",
+      messageType: "pay_link",
+      payLink: "https://paypal.me/alicepups",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("match_rooms").doc(roomId).collection("messages").doc("msg_pay_missing").set({
+      roomId,
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      participantUids: [ALICE_UID, BOB_UID],
+      text: "Missing pay link",
+      messageType: "pay_link",
+      createdAt: new Date(Date.now() - 900),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("match_rooms").doc(roomId).collection("messages").doc("msg_pay_http").set({
+      roomId,
+      senderId: ALICE_UID,
+      senderName: "Alice",
+      participantUids: [ALICE_UID, BOB_UID],
+      text: "Insecure link",
+      messageType: "pay_link",
+      payLink: "http://evil.example.com/pay",
+      createdAt: new Date(Date.now() - 800),
+    })
+  );
+});
 

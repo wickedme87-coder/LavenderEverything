@@ -10,4 +10,6 @@
     <string name="location_permission_rationale">Share approximate location to discover nearby pets and safe parks around you.</string>
     <string name="walk_tracker_title">GPS Walk Tracker</string>
     <string name="walk_location_rationale">Enable precise location so PawMates can record your pet\'s live walk route, duration, and distance.</string>
+    <string name="pay_link_title">Pet Care &amp; Tip Pay Link</string>
+    <string name="pay_link_subtitle">Add an HTTPS link (Stripe, PayPal.me, Venmo, or Cash App) for in-person dog walking, pet sitting, or meetup splits.</string>
 </resources>
