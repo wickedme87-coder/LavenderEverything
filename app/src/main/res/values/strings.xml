@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">PawMates</string>
+    <string name="tagline_subtitle">Map-based pet dating &amp; safe local park playdates</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_matches">Matches</string>
+    <string name="nav_meetups">Park Meetups</string>
+    <string name="nav_profile">My Pet</string>
+    <string name="safety_first_title">Safety First Checklist</string>
+    <string name="location_permission_rationale">Share approximate location to discover nearby pets and safe parks around you.</string>
+</resources>

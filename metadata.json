@@ -1,0 +1,6 @@
+{
+  "name": "PawMates",
+  "description": "A map-based pet dating and local playdate discovery app with distance and activity filters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,458 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 80)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPetCore(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.breed is string && data.breed.size() >= 1 && data.breed.size() <= 60 &&
+             (!('age' in data) || (data.age is int && data.age >= 0 && data.age <= 30)) &&
+             data.ageYears is int && data.ageYears >= 0 && data.ageYears <= 30 &&
+             data.size in ['SMALL', 'MEDIUM', 'LARGE'] &&
+             data.energyLevel in ['CHILL', 'MODERATE', 'HIGH_ENERGY'] &&
+             data.activities is list && data.activities.size() <= 6 && (data.activities.size() == 0 || data.activities[0] is string) &&
+             (!('favoredPlayStyles' in data) || (data.favoredPlayStyles is list && data.favoredPlayStyles.size() <= 6 && (data.favoredPlayStyles.size() == 0 || data.favoredPlayStyles[0] is string))) &&
+             (!('birthDate' in data) || (data.birthDate is string && data.birthDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+             data.bio is string && data.bio.size() <= 240 &&
+             data.vaccineVerified is bool &&
+             data.spayedNeutered is bool &&
+             data.leashFriendly is bool &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 80)) &&
+             (!('avatarKey' in data) || (data.avatarKey is string && data.avatarKey.size() <= 60)) &&
+             (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+             (!('photoData' in data) || (data.photoData is string && data.photoData.size() <= 150000)) &&
+             (!('vaccinationDocProvided' in data) || data.vaccinationDocProvided is bool) &&
+             (!('vaccinationDocName' in data) || (data.vaccinationDocName is string && data.vaccinationDocName.size() <= 120)) &&
+             (!('vaccinationDocUri' in data) || (data.vaccinationDocUri is string && data.vaccinationDocUri.size() <= 500)) &&
+             data.discoverable is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPetProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidPetCore(data);
+    }
+
+    function isValidDiscoveryPet(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 60)) &&
+             isValidPetCore(data);
+    }
+
+    function isValidSwipe(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.targetPetId is string && isValidId(data.targetPetId) &&
+             (!('targetPetName' in data) || (data.targetPetName is string && data.targetPetName.size() <= 40)) &&
+             data.action in ['like', 'pass', 'super_paw'] &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMatch(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.otherPetId is string && isValidId(data.otherPetId) &&
+             data.otherPetName is string && data.otherPetName.size() >= 1 && data.otherPetName.size() <= 40 &&
+             data.otherPetBreed is string && data.otherPetBreed.size() >= 1 && data.otherPetBreed.size() <= 60 &&
+             data.otherOwnerName is string && data.otherOwnerName.size() >= 1 && data.otherOwnerName.size() <= 60 &&
+             data.avatarKey is string && data.avatarKey.size() <= 60 &&
+             (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 80)) &&
+             (!('activities' in data) || (data.activities is list && data.activities.size() <= 6 && (data.activities.size() == 0 || data.activities[0] is string))) &&
+             data.compatibilityScore is int && data.compatibilityScore >= 0 && data.compatibilityScore <= 100 &&
+             data.status in ['matched', 'meetup_planned'] &&
+             (!('lastNote' in data) || (data.lastNote is string && data.lastNote.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMatchRoom(data) {
+      return data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 2 &&
+             data.participantUids[0] is string &&
+             data.confirmedByUids is list && data.confirmedByUids.size() >= 1 && data.confirmedByUids.size() <= data.participantUids.size() &&
+             data.confirmedByUids[0] is string &&
+             data.participantUids.hasAll(data.confirmedByUids) &&
+             data.mutualConfirmed is bool &&
+             (!data.mutualConfirmed || data.confirmedByUids.size() == data.participantUids.size()) &&
+             data.status in ['pending', 'confirmed', 'meetup_planned'] &&
+             data.petAId is string && data.petAId.size() >= 1 && data.petAId.size() <= 128 &&
+             data.petAName is string && data.petAName.size() >= 1 && data.petAName.size() <= 40 &&
+             data.petAOwnerId is string && data.petAOwnerId.size() >= 1 && data.petAOwnerId.size() <= 128 &&
+             data.petAOwnerName is string && data.petAOwnerName.size() >= 1 && data.petAOwnerName.size() <= 60 &&
+             data.petAAvatarKey is string && data.petAAvatarKey.size() <= 60 &&
+             (!('petAVerified' in data) || data.petAVerified is bool) &&
+             data.petBId is string && data.petBId.size() >= 1 && data.petBId.size() <= 128 &&
+             data.petBName is string && data.petBName.size() >= 1 && data.petBName.size() <= 40 &&
+             data.petBOwnerId is string && data.petBOwnerId.size() >= 1 && data.petBOwnerId.size() <= 128 &&
+             data.petBOwnerName is string && data.petBOwnerName.size() >= 1 && data.petBOwnerName.size() <= 60 &&
+             data.petBAvatarKey is string && data.petBAvatarKey.size() <= 60 &&
+             (!('petBVerified' in data) || data.petBVerified is bool) &&
+             (!('breed' in data) || (data.breed is string && data.breed.size() <= 60)) &&
+             (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 80)) &&
+             (!('activities' in data) || (data.activities is list && data.activities.size() <= 6 && (data.activities.size() == 0 || data.activities[0] is string))) &&
+             data.compatibilityScore is int && data.compatibilityScore >= 0 && data.compatibilityScore <= 100 &&
+             (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 300)) &&
+             (!('lastSenderId' in data) || (data.lastSenderId is string && data.lastSenderId.size() <= 128)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, roomId) {
+      return data.roomId is string && data.roomId == roomId &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 2 &&
+             data.participantUids[0] is string &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             data.messageType in ['text', 'meetup_invite'] &&
+             (!('parkName' in data) || (data.parkName is string && data.parkName.size() <= 80)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMeetupProposal(data, roomId) {
+      return data.roomId is string && data.roomId == roomId &&
+             data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 2 &&
+             data.participantUids[0] is string &&
+             data.proposerId is string && data.proposerId.size() >= 1 && data.proposerId.size() <= 128 &&
+             data.proposerName is string && data.proposerName.size() >= 1 && data.proposerName.size() <= 60 &&
+             data.parkId is string && isValidId(data.parkId) &&
+             data.parkName is string && data.parkName.size() >= 1 && data.parkName.size() <= 80 &&
+             data.parkAddress is string && data.parkAddress.size() >= 1 && data.parkAddress.size() <= 140 &&
+             data.parkLat is number && data.parkLat >= -90 && data.parkLat <= 90 &&
+             data.parkLng is number && data.parkLng >= -180 && data.parkLng <= 180 &&
+             data.scheduledAtMillis is int && data.scheduledAtMillis > 0 &&
+             data.activity is string && data.activity.size() >= 1 && data.activity.size() <= 40 &&
+             data.status in ['pending', 'confirmed', 'declined'] &&
+             (!('confirmedByUid' in data) || (data.confirmedByUid is string && data.confirmedByUid.size() <= 128)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMeetup(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 128 &&
+             data.otherPetName is string && data.otherPetName.size() >= 1 && data.otherPetName.size() <= 40 &&
+             data.otherOwnerName is string && data.otherOwnerName.size() >= 1 && data.otherOwnerName.size() <= 60 &&
+             (!('avatarKey' in data) || (data.avatarKey is string && data.avatarKey.size() <= 60)) &&
+             data.parkId is string && isValidId(data.parkId) &&
+             data.parkName is string && data.parkName.size() >= 1 && data.parkName.size() <= 80 &&
+             data.parkAddress is string && data.parkAddress.size() >= 1 && data.parkAddress.size() <= 140 &&
+             data.parkLat is number && data.parkLat >= -90 && data.parkLat <= 90 &&
+             data.parkLng is number && data.parkLng >= -180 && data.parkLng <= 180 &&
+             data.scheduledAtMillis is int && data.scheduledAtMillis > 0 &&
+             data.activity is string && data.activity.size() >= 1 && data.activity.size() <= 40 &&
+             data.status in ['scheduled', 'completed', 'cancelled'] &&
+             data.checkedSafetyIds is list && data.checkedSafetyIds.size() <= 10 && (data.checkedSafetyIds.size() == 0 || data.checkedSafetyIds[0] is string) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedPet(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.petId is string && isValidId(data.petId) &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 60 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.breed is string && data.breed.size() >= 1 && data.breed.size() <= 60 &&
+             data.ageYears is int && data.ageYears >= 0 && data.ageYears <= 30 &&
+             data.size in ['SMALL', 'MEDIUM', 'LARGE'] &&
+             data.energyLevel in ['CHILL', 'MODERATE', 'HIGH_ENERGY'] &&
+             data.activities is list && data.activities.size() <= 6 && (data.activities.size() == 0 || data.activities[0] is string) &&
+             (!('favoredPlayStyles' in data) || (data.favoredPlayStyles is list && data.favoredPlayStyles.size() <= 6 && (data.favoredPlayStyles.size() == 0 || data.favoredPlayStyles[0] is string))) &&
+             (!('birthDate' in data) || (data.birthDate is string && data.birthDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+             data.bio is string && data.bio.size() <= 240 &&
+             data.vaccineVerified is bool &&
+             data.spayedNeutered is bool &&
+             data.leashFriendly is bool &&
+             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             (!('neighborhood' in data) || (data.neighborhood is string && data.neighborhood.size() <= 80)) &&
+             (!('avatarKey' in data) || (data.avatarKey is string && data.avatarKey.size() <= 60)) &&
+             (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+             (!('photoData' in data) || (data.photoData is string && data.photoData.size() <= 150000)) &&
+             (!('vaccinationDocProvided' in data) || data.vaccinationDocProvided is bool) &&
+             (!('vaccinationDocName' in data) || (data.vaccinationDocName is string && data.vaccinationDocName.size() <= 120)) &&
+             (!('vaccinationDocUri' in data) || (data.vaccinationDocUri is string && data.vaccinationDocUri.size() <= 500)) &&
+             data.compatibilityScore is int && data.compatibilityScore >= 0 && data.compatibilityScore <= 100 &&
+             data.localStarter is bool &&
+             data.preLikedUser is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.petId is string && isValidId(data.petId) &&
+             data.petName is string && data.petName.size() >= 1 && data.petName.size() <= 40 &&
+             data.dateKey is string && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 300 &&
+             data.energyLevel in ['CHILL', 'MODERATE', 'HIGH_ENERGY'] &&
+             data.activityType is string && data.activityType.size() >= 1 && data.activityType.size() <= 40 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'neighborhood', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'neighborhood', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /pets/{petId} {
+        allow get: if isOwner(userId) && isValidId(petId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(petId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'name', 'breed', 'age', 'ageYears', 'size', 'energyLevel', 'activities', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'discoverable', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'breed', 'age', 'ageYears', 'size', 'energyLevel', 'activities', 'favoredPlayStyles', 'birthDate', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'neighborhood', 'avatarKey', 'photoUri', 'photoData', 'vaccinationDocProvided', 'vaccinationDocName', 'vaccinationDocUri', 'discoverable', 'createdAt', 'updatedAt']) &&
+                         isValidPetProfile(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(petId) &&
+                         isValidPetProfile(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'breed', 'age', 'ageYears', 'size', 'energyLevel', 'activities', 'favoredPlayStyles', 'birthDate', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'neighborhood', 'avatarKey', 'photoUri', 'photoData', 'vaccinationDocProvided', 'vaccinationDocName', 'vaccinationDocUri', 'discoverable', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(petId);
+      }
+
+      match /swipes/{targetPetId} {
+        allow get: if isOwner(userId) && isValidId(targetPetId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(targetPetId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'targetPetId', 'action', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'targetPetId', 'targetPetName', 'action', 'createdAt']) &&
+                         isValidSwipe(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(targetPetId);
+      }
+
+      match /matches/{matchId} {
+        allow get: if isOwner(userId) && isValidId(matchId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(matchId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'otherPetId', 'otherPetName', 'otherPetBreed', 'otherOwnerName', 'avatarKey', 'compatibilityScore', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'otherPetId', 'otherPetName', 'otherPetBreed', 'otherOwnerName', 'avatarKey', 'neighborhood', 'activities', 'compatibilityScore', 'status', 'lastNote', 'createdAt', 'updatedAt']) &&
+                         isValidMatch(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(matchId) &&
+                         isValidMatch(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().otherPetId == existing().otherPetId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastNote', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(matchId);
+      }
+
+      match /meetups/{meetupId} {
+        allow get: if isOwner(userId) && isValidId(meetupId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(meetupId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'matchId', 'otherPetName', 'otherOwnerName', 'parkId', 'parkName', 'parkAddress', 'parkLat', 'parkLng', 'scheduledAtMillis', 'activity', 'status', 'checkedSafetyIds', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'matchId', 'otherPetName', 'otherOwnerName', 'avatarKey', 'parkId', 'parkName', 'parkAddress', 'parkLat', 'parkLng', 'scheduledAtMillis', 'activity', 'status', 'checkedSafetyIds', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidMeetup(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(meetupId) &&
+                         isValidMeetup(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status != 'cancelled' &&
+                         existing().status != 'completed' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['parkId', 'parkName', 'parkAddress', 'parkLat', 'parkLng', 'scheduledAtMillis', 'activity', 'status', 'checkedSafetyIds', 'notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(meetupId);
+      }
+
+      match /favorites/{petId} {
+        allow get: if isOwner(userId) && isValidId(petId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(petId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().petId == petId &&
+                         incoming().keys().hasAll(['userId', 'petId', 'ownerId', 'ownerName', 'name', 'breed', 'ageYears', 'size', 'energyLevel', 'activities', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'compatibilityScore', 'localStarter', 'preLikedUser', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'petId', 'ownerId', 'ownerName', 'name', 'breed', 'ageYears', 'size', 'energyLevel', 'activities', 'favoredPlayStyles', 'birthDate', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'neighborhood', 'avatarKey', 'photoUri', 'photoData', 'vaccinationDocProvided', 'vaccinationDocName', 'vaccinationDocUri', 'compatibilityScore', 'localStarter', 'preLikedUser', 'createdAt']) &&
+                         isValidSavedPet(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(petId);
+      }
+
+      match /activity_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'petId', 'petName', 'dateKey', 'durationMinutes', 'energyLevel', 'activityType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'petId', 'petName', 'dateKey', 'durationMinutes', 'energyLevel', 'activityType', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidActivityLog(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         isValidActivityLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'durationMinutes', 'energyLevel', 'activityType', 'notes', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+
+    match /discovery_pets/{petId} {
+      allow get: if isSignedIn() && isValidId(petId) && (existing().discoverable == true || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.discoverable == true;
+      allow create: if isSignedIn() &&
+                       isValidId(petId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'name', 'breed', 'age', 'ageYears', 'size', 'energyLevel', 'activities', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'discoverable', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'name', 'ownerName', 'breed', 'age', 'ageYears', 'size', 'energyLevel', 'activities', 'favoredPlayStyles', 'birthDate', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'neighborhood', 'avatarKey', 'photoUri', 'photoData', 'vaccinationDocProvided', 'vaccinationDocName', 'vaccinationDocUri', 'discoverable', 'createdAt', 'updatedAt']) &&
+                       isValidDiscoveryPet(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(petId) &&
+                       existing().ownerId == request.auth.uid &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDiscoveryPet(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ownerName', 'breed', 'age', 'ageYears', 'size', 'energyLevel', 'activities', 'favoredPlayStyles', 'birthDate', 'bio', 'vaccineVerified', 'spayedNeutered', 'leashFriendly', 'latitude', 'longitude', 'neighborhood', 'avatarKey', 'photoUri', 'photoData', 'vaccinationDocProvided', 'vaccinationDocName', 'vaccinationDocUri', 'discoverable', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(petId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /match_rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) && request.auth.uid in existing().participantUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       request.auth.uid in incoming().participantUids &&
+                       request.auth.uid in incoming().confirmedByUids &&
+                       incoming().confirmedByUids.size() == 1 &&
+                       incoming().keys().hasAll(['participantUids', 'confirmedByUids', 'mutualConfirmed', 'status', 'petAId', 'petAName', 'petAOwnerId', 'petAOwnerName', 'petAAvatarKey', 'petBId', 'petBName', 'petBOwnerId', 'petBOwnerName', 'petBAvatarKey', 'compatibilityScore', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participantUids', 'confirmedByUids', 'mutualConfirmed', 'status', 'petAId', 'petAName', 'petAOwnerId', 'petAOwnerName', 'petAAvatarKey', 'petAVerified', 'petBId', 'petBName', 'petBOwnerId', 'petBOwnerName', 'petBAvatarKey', 'petBVerified', 'breed', 'neighborhood', 'activities', 'compatibilityScore', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']) &&
+                       isValidMatchRoom(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       request.auth.uid in existing().participantUids &&
+                       isValidMatchRoom(incoming()) &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Participant confirms mutual match (cannot forge other participant's confirmation)
+                         (!(request.auth.uid in existing().confirmedByUids) &&
+                          request.auth.uid in incoming().confirmedByUids &&
+                          incoming().confirmedByUids.hasAll(existing().confirmedByUids) &&
+                          incoming().confirmedByUids.size() == existing().confirmedByUids.size() + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['confirmedByUids', 'mutualConfirmed', 'status', 'lastMessage', 'updatedAt'])) ||
+                         // Action 2: Mutually confirmed chat metadata / meetup status update
+                         (existing().mutualConfirmed == true &&
+                          incoming().mutualConfirmed == true &&
+                          incoming().confirmedByUids == existing().confirmedByUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastMessage', 'lastSenderId', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(roomId) && request.auth.uid in existing().participantUids;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(messageId) && request.auth.uid in existing().participantUids;
+        allow list: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       request.auth.uid in resource.data.participantUids &&
+                       request.auth.uid in get(/databases/$(database)/documents/match_rooms/$(roomId)).data.participantUids;
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().participantUids &&
+                         incoming().keys().hasAll(['roomId', 'senderId', 'senderName', 'participantUids', 'text', 'messageType', 'createdAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'senderId', 'senderName', 'participantUids', 'text', 'messageType', 'parkName', 'createdAt']) &&
+                         isValidChatMessage(incoming(), roomId) &&
+                         get(/databases/$(database)/documents/match_rooms/$(roomId)).data.mutualConfirmed == true &&
+                         request.auth.uid in get(/databases/$(database)/documents/match_rooms/$(roomId)).data.participantUids &&
+                         incoming().participantUids == get(/databases/$(database)/documents/match_rooms/$(roomId)).data.participantUids;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(messageId) && existing().senderId == request.auth.uid;
+      }
+
+      match /meetup_proposals/{proposalId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(proposalId) && request.auth.uid in existing().participantUids;
+        allow list: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       request.auth.uid in resource.data.participantUids &&
+                       request.auth.uid in get(/databases/$(database)/documents/match_rooms/$(roomId)).data.participantUids;
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(proposalId) &&
+                         incoming().proposerId == request.auth.uid &&
+                         request.auth.uid in incoming().participantUids &&
+                         incoming().status == 'pending' &&
+                         incoming().keys().hasAll(['roomId', 'participantUids', 'proposerId', 'proposerName', 'parkId', 'parkName', 'parkAddress', 'parkLat', 'parkLng', 'scheduledAtMillis', 'activity', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'participantUids', 'proposerId', 'proposerName', 'parkId', 'parkName', 'parkAddress', 'parkLat', 'parkLng', 'scheduledAtMillis', 'activity', 'status', 'confirmedByUid', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidMeetupProposal(incoming(), roomId) &&
+                         get(/databases/$(database)/documents/match_rooms/$(roomId)).data.mutualConfirmed == true &&
+                         request.auth.uid in get(/databases/$(database)/documents/match_rooms/$(roomId)).data.participantUids &&
+                         incoming().participantUids == get(/databases/$(database)/documents/match_rooms/$(roomId)).data.participantUids;
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(proposalId) &&
+                         request.auth.uid in existing().participantUids &&
+                         isValidMeetupProposal(incoming(), roomId) &&
+                         incoming().roomId == existing().roomId &&
+                         incoming().participantUids == existing().participantUids &&
+                         incoming().proposerId == existing().proposerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status == 'pending' &&
+                         incoming().status in ['confirmed', 'declined'] &&
+                         (incoming().status != 'confirmed' || existing().participantUids.size() == 1 || request.auth.uid != existing().proposerId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'confirmedByUid', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(proposalId) && existing().proposerId == request.auth.uid;
+      }
+    }
+  }
+}

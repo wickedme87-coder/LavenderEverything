@@ -1,0 +1,318 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated pet owner account profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Owner display name shown on playdate cards." },
+        "neighborhood": { "type": "string", "description": "Owner neighborhood label." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "PetProfile": {
+      "title": "PetProfile",
+      "description": "User's own pet profile stored under their account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "name": { "type": "string", "description": "Pet name." },
+        "breed": { "type": "string", "description": "Pet breed." },
+        "age": { "type": "integer", "description": "Pet age in years." },
+        "ageYears": { "type": "integer", "description": "Pet age in years." },
+        "size": { "type": "string", "enum": ["SMALL", "MEDIUM", "LARGE"], "description": "Pet size category." },
+        "energyLevel": { "type": "string", "enum": ["CHILL", "MODERATE", "HIGH_ENERGY"], "description": "Activity energy level." },
+        "activities": { "type": "array", "description": "Preferred playdate activities (max 6)." },
+        "favoredPlayStyles": { "type": "array", "description": "Favored dog play styles such as Fetch, Chase, or Wrestling (max 6)." },
+        "birthDate": { "type": "string", "description": "Optional pet birthday in YYYY-MM-DD format." },
+        "bio": { "type": "string", "description": "Short pet personality bio." },
+        "vaccineVerified": { "type": "boolean", "description": "Owner confirms vaccinations are up to date." },
+        "spayedNeutered": { "type": "boolean", "description": "Owner confirms spayed/neutered status." },
+        "leashFriendly": { "type": "boolean", "description": "Owner confirms friendly leash greetings." },
+        "latitude": { "type": "number", "description": "Approximate neighborhood latitude." },
+        "longitude": { "type": "number", "description": "Approximate neighborhood longitude." },
+        "neighborhood": { "type": "string", "description": "Neighborhood label." },
+        "avatarKey": { "type": "string", "description": "Bundled drawable key fallback." },
+        "photoUri": { "type": "string", "description": "Local selected or captured photo URI string." },
+        "photoData": { "type": "string", "description": "Compressed Base64 JPEG pet photo stored in Firestore." },
+        "vaccinationDocProvided": { "type": "boolean", "description": "True when vaccination documentation has been provided." },
+        "vaccinationDocName": { "type": "string", "description": "Display name or summary of attached vaccination document." },
+        "vaccinationDocUri": { "type": "string", "description": "Content URI of attached vaccination document." },
+        "discoverable": { "type": "boolean", "description": "Whether visible on community discovery." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "breed", "age", "ageYears", "size", "energyLevel", "activities", "bio", "vaccineVerified", "spayedNeutered", "leashFriendly", "latitude", "longitude", "discoverable", "createdAt", "updatedAt"]
+    },
+    "DiscoveryPet": {
+      "title": "DiscoveryPet",
+      "description": "Publicly discoverable non-PII pet card for map-based vicinity discovery.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "ownerName": { "type": "string", "description": "First name or handle of the owner." },
+        "name": { "type": "string", "description": "Pet name." },
+        "breed": { "type": "string", "description": "Pet breed." },
+        "age": { "type": "integer", "description": "Pet age in years." },
+        "ageYears": { "type": "integer", "description": "Pet age in years." },
+        "size": { "type": "string", "enum": ["SMALL", "MEDIUM", "LARGE"], "description": "Pet size category." },
+        "energyLevel": { "type": "string", "enum": ["CHILL", "MODERATE", "HIGH_ENERGY"], "description": "Activity energy level." },
+        "activities": { "type": "array", "description": "Preferred playdate activities (max 6)." },
+        "favoredPlayStyles": { "type": "array", "description": "Favored dog play styles such as Fetch, Chase, or Wrestling (max 6)." },
+        "birthDate": { "type": "string", "description": "Optional pet birthday in YYYY-MM-DD format." },
+        "bio": { "type": "string", "description": "Short pet personality bio." },
+        "vaccineVerified": { "type": "boolean", "description": "Vaccinations up to date." },
+        "spayedNeutered": { "type": "boolean", "description": "Spayed/neutered status." },
+        "leashFriendly": { "type": "boolean", "description": "Friendly leash greetings." },
+        "latitude": { "type": "number", "description": "Approximate neighborhood latitude." },
+        "longitude": { "type": "number", "description": "Approximate neighborhood longitude." },
+        "neighborhood": { "type": "string", "description": "Neighborhood label." },
+        "avatarKey": { "type": "string", "description": "Drawable key." },
+        "photoUri": { "type": "string", "description": "Local pet photo URI string." },
+        "photoData": { "type": "string", "description": "Compressed Base64 JPEG pet photo stored in Firestore." },
+        "vaccinationDocProvided": { "type": "boolean", "description": "True when vaccination documentation has been provided." },
+        "vaccinationDocName": { "type": "string", "description": "Display name or summary of attached vaccination document." },
+        "vaccinationDocUri": { "type": "string", "description": "Content URI of attached vaccination document." },
+        "discoverable": { "type": "boolean", "description": "True when visible on map discovery." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["ownerId", "name", "breed", "age", "ageYears", "size", "energyLevel", "activities", "bio", "vaccineVerified", "spayedNeutered", "leashFriendly", "latitude", "longitude", "discoverable", "createdAt", "updatedAt"]
+    },
+    "PetSwipe": {
+      "title": "PetSwipe",
+      "description": "User swipe decision (like, pass, or super_paw) on a nearby pet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "targetPetId": { "type": "string", "description": "Target pet document ID." },
+        "targetPetName": { "type": "string", "description": "Target pet display name." },
+        "action": { "type": "string", "enum": ["like", "pass", "super_paw"], "description": "Swipe action." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["userId", "targetPetId", "action", "createdAt"]
+    },
+    "PetMatch": {
+      "title": "PetMatch",
+      "description": "Matched pet connection ready for park meetup scheduling.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "otherPetId": { "type": "string", "description": "Matched pet ID." },
+        "otherPetName": { "type": "string", "description": "Matched pet name." },
+        "otherPetBreed": { "type": "string", "description": "Matched pet breed." },
+        "otherOwnerName": { "type": "string", "description": "Matched pet owner name." },
+        "avatarKey": { "type": "string", "description": "Drawable key." },
+        "neighborhood": { "type": "string", "description": "Neighborhood name." },
+        "activities": { "type": "array", "description": "Shared activity preferences." },
+        "compatibilityScore": { "type": "integer", "description": "Playdate match score 0-100." },
+        "status": { "type": "string", "enum": ["matched", "meetup_planned"], "description": "Match status." },
+        "lastNote": { "type": "string", "description": "Latest greeting or meetup note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "otherPetId", "otherPetName", "otherPetBreed", "otherOwnerName", "avatarKey", "compatibilityScore", "status", "createdAt", "updatedAt"]
+    },
+    "MatchRoom": {
+      "title": "MatchRoom",
+      "description": "Shared playdate match room supporting mutual confirmation and real-time chat between pet owners.",
+      "type": "object",
+      "properties": {
+        "participantUids": { "type": "array", "description": "Authorized owner UIDs in this match room (max 2)." },
+        "confirmedByUids": { "type": "array", "description": "Owner UIDs who have confirmed the match (max 2)." },
+        "mutualConfirmed": { "type": "boolean", "description": "True once all participants have mutually confirmed the playdate match." },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "meetup_planned"], "description": "Match room lifecycle status." },
+        "petAId": { "type": "string", "description": "Initiating pet ID." },
+        "petAName": { "type": "string", "description": "Initiating pet name." },
+        "petAOwnerId": { "type": "string", "description": "Initiating owner UID." },
+        "petAOwnerName": { "type": "string", "description": "Initiating owner name." },
+        "petAAvatarKey": { "type": "string", "description": "Initiating pet avatar key." },
+        "petAVerified": { "type": "boolean", "description": "Whether initiating pet has verified vaccination documentation." },
+        "petBId": { "type": "string", "description": "Matched pet ID." },
+        "petBName": { "type": "string", "description": "Matched pet name." },
+        "petBOwnerId": { "type": "string", "description": "Matched owner UID or community ID." },
+        "petBOwnerName": { "type": "string", "description": "Matched owner name." },
+        "petBAvatarKey": { "type": "string", "description": "Matched pet avatar key." },
+        "petBVerified": { "type": "boolean", "description": "Whether matched pet has verified vaccination documentation." },
+        "breed": { "type": "string", "description": "Matched pet breed." },
+        "neighborhood": { "type": "string", "description": "Matched pet neighborhood." },
+        "activities": { "type": "array", "description": "Playdate activity tags." },
+        "compatibilityScore": { "type": "integer", "description": "Compatibility score 0-100." },
+        "lastMessage": { "type": "string", "description": "Latest chat preview." },
+        "lastSenderId": { "type": "string", "description": "UID of the sender of the latest message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["participantUids", "confirmedByUids", "mutualConfirmed", "status", "petAId", "petAName", "petAOwnerId", "petAOwnerName", "petAAvatarKey", "petBId", "petBName", "petBOwnerId", "petBOwnerName", "petBAvatarKey", "compatibilityScore", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time chat message sent between mutually matched pet owners.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Parent match room document ID." },
+        "senderId": { "type": "string", "description": "Firebase Auth UID of the sender." },
+        "senderName": { "type": "string", "description": "Display name of the sender." },
+        "participantUids": { "type": "array", "description": "Denormalized list of room participant UIDs (max 2)." },
+        "text": { "type": "string", "description": "Message text content." },
+        "messageType": { "type": "string", "enum": ["text", "meetup_invite"], "description": "Message display type." },
+        "parkName": { "type": "string", "description": "Optional park name for meetup invite messages." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["roomId", "senderId", "senderName", "participantUids", "text", "messageType", "createdAt"]
+    },
+    "ChatMeetupProposal": {
+      "title": "ChatMeetupProposal",
+      "description": "In-chat playdate meetup proposal with date, time, park location, and Pending/Confirmed status.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Parent match room document ID." },
+        "participantUids": { "type": "array", "description": "Denormalized participant UIDs (max 2)." },
+        "proposerId": { "type": "string", "description": "UID of the owner proposing the meetup." },
+        "proposerName": { "type": "string", "description": "Display name of the proposer." },
+        "parkId": { "type": "string", "description": "Selected dog park ID." },
+        "parkName": { "type": "string", "description": "Selected dog park name." },
+        "parkAddress": { "type": "string", "description": "Selected dog park address." },
+        "parkLat": { "type": "number", "description": "Selected dog park latitude." },
+        "parkLng": { "type": "number", "description": "Selected dog park longitude." },
+        "scheduledAtMillis": { "type": "integer", "description": "Proposed meetup date and time in epoch milliseconds." },
+        "activity": { "type": "string", "description": "Planned playdate activity." },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "declined"], "description": "Proposal approval status." },
+        "confirmedByUid": { "type": "string", "description": "UID of owner who confirmed the proposal." },
+        "notes": { "type": "string", "description": "Optional meetup notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["roomId", "participantUids", "proposerId", "proposerName", "parkId", "parkName", "parkAddress", "parkLat", "parkLng", "scheduledAtMillis", "activity", "status", "createdAt", "updatedAt"]
+    },
+    "ParkMeetup": {
+      "title": "ParkMeetup",
+      "description": "Scheduled park playdate meetup with map park info, date/time, and safety-first checklist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "matchId": { "type": "string", "description": "Associated match ID." },
+        "otherPetName": { "type": "string", "description": "Matched pet name." },
+        "otherOwnerName": { "type": "string", "description": "Matched owner name." },
+        "avatarKey": { "type": "string", "description": "Drawable key." },
+        "parkId": { "type": "string", "description": "Selected park ID." },
+        "parkName": { "type": "string", "description": "Selected park name." },
+        "parkAddress": { "type": "string", "description": "Park location description." },
+        "parkLat": { "type": "number", "description": "Park latitude." },
+        "parkLng": { "type": "number", "description": "Park longitude." },
+        "scheduledAtMillis": { "type": "integer", "description": "Scheduled playdate epoch milliseconds." },
+        "activity": { "type": "string", "description": "Planned playdate activity." },
+        "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"], "description": "Meetup lifecycle status." },
+        "checkedSafetyIds": { "type": "array", "description": "Completed safety-first checklist item IDs." },
+        "notes": { "type": "string", "description": "Owner meetup notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "matchId", "otherPetName", "otherOwnerName", "parkId", "parkName", "parkAddress", "parkLat", "parkLng", "scheduledAtMillis", "activity", "status", "checkedSafetyIds", "createdAt", "updatedAt"]
+    },
+    "SavedPet": {
+      "title": "SavedPet",
+      "description": "Bookmarked pet profile saved by a user for quick access from the discovery screen.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the bookmark owner." },
+        "petId": { "type": "string", "description": "Bookmarked pet profile ID." },
+        "ownerId": { "type": "string", "description": "Pet owner UID or starter ID." },
+        "ownerName": { "type": "string", "description": "Pet owner display name." },
+        "name": { "type": "string", "description": "Pet name." },
+        "breed": { "type": "string", "description": "Pet breed." },
+        "ageYears": { "type": "integer", "description": "Pet age in years." },
+        "size": { "type": "string", "enum": ["SMALL", "MEDIUM", "LARGE"], "description": "Pet size category." },
+        "energyLevel": { "type": "string", "enum": ["CHILL", "MODERATE", "HIGH_ENERGY"], "description": "Activity energy level." },
+        "activities": { "type": "array", "description": "Preferred playdate activities (max 6)." },
+        "favoredPlayStyles": { "type": "array", "description": "Favored dog play styles such as Fetch, Chase, or Wrestling (max 6)." },
+        "birthDate": { "type": "string", "description": "Optional pet birthday in YYYY-MM-DD format." },
+        "bio": { "type": "string", "description": "Short pet personality bio." },
+        "vaccineVerified": { "type": "boolean", "description": "Vaccinations up to date." },
+        "spayedNeutered": { "type": "boolean", "description": "Spayed/neutered status." },
+        "leashFriendly": { "type": "boolean", "description": "Friendly leash greetings." },
+        "latitude": { "type": "number", "description": "Approximate neighborhood latitude." },
+        "longitude": { "type": "number", "description": "Approximate neighborhood longitude." },
+        "neighborhood": { "type": "string", "description": "Neighborhood label." },
+        "avatarKey": { "type": "string", "description": "Bundled drawable fallback key." },
+        "photoUri": { "type": "string", "description": "Local pet photo URI string." },
+        "photoData": { "type": "string", "description": "Compressed Base64 JPEG pet photo." },
+        "vaccinationDocProvided": { "type": "boolean", "description": "True when vaccination documentation has been provided." },
+        "vaccinationDocName": { "type": "string", "description": "Display name or summary of attached vaccination document." },
+        "vaccinationDocUri": { "type": "string", "description": "Content URI of attached vaccination document." },
+        "compatibilityScore": { "type": "integer", "description": "Playdate compatibility score 0-100." },
+        "localStarter": { "type": "boolean", "description": "Whether this profile came from local starter suggestions." },
+        "preLikedUser": { "type": "boolean", "description": "Whether the starter profile pre-liked the user." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when bookmarked." }
+      },
+      "required": ["userId", "petId", "ownerId", "ownerName", "name", "breed", "ageYears", "size", "energyLevel", "activities", "bio", "vaccineVerified", "spayedNeutered", "leashFriendly", "latitude", "longitude", "compatibilityScore", "localStarter", "preLikedUser", "createdAt"]
+    },
+    "PetActivityLog": {
+      "title": "PetActivityLog",
+      "description": "Daily pet playtime duration and energy level log entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the pet owner." },
+        "petId": { "type": "string", "description": "Pet ID associated with the log." },
+        "petName": { "type": "string", "description": "Pet name." },
+        "dateKey": { "type": "string", "description": "ISO local date string YYYY-MM-DD." },
+        "durationMinutes": { "type": "integer", "description": "Logged playtime duration in minutes (1-300)." },
+        "energyLevel": { "type": "string", "enum": ["CHILL", "MODERATE", "HIGH_ENERGY"], "description": "Observed pet energy level." },
+        "activityType": { "type": "string", "description": "Type of play activity." },
+        "notes": { "type": "string", "description": "Optional owner notes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "petId", "petName", "dateKey", "durationMinutes", "energyLevel", "activityType", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner account profile isolated to the authenticated user."
+    },
+    "/users/{userId}/pets/{petId}": {
+      "schema": { "$ref": "#/entities/PetProfile" },
+      "description": "User's own pet profiles."
+    },
+    "/users/{userId}/swipes/{targetPetId}": {
+      "schema": { "$ref": "#/entities/PetSwipe" },
+      "description": "User's swipe history."
+    },
+    "/users/{userId}/matches/{matchId}": {
+      "schema": { "$ref": "#/entities/PetMatch" },
+      "description": "User's matched pets for playdates."
+    },
+    "/users/{userId}/meetups/{meetupId}": {
+      "schema": { "$ref": "#/entities/ParkMeetup" },
+      "description": "Scheduled park meetups and safety-first checklists."
+    },
+    "/users/{userId}/favorites/{petId}": {
+      "schema": { "$ref": "#/entities/SavedPet" },
+      "description": "User's bookmarked favorite pet profiles."
+    },
+    "/users/{userId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PetActivityLog" },
+      "description": "Daily pet playtime and energy level activity logs."
+    },
+    "/discovery_pets/{petId}": {
+      "schema": { "$ref": "#/entities/DiscoveryPet" },
+      "description": "Non-PII pet profiles shared on the nearby discovery map."
+    },
+    "/match_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MatchRoom" },
+      "description": "Shared mutual match rooms gated to participant UIDs."
+    },
+    "/match_rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages unlocked only when the parent match room is mutually confirmed."
+    },
+    "/match_rooms/{roomId}/meetup_proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/ChatMeetupProposal" },
+      "description": "In-chat playdate meetup proposals with Pending/Confirmed status tracking."
+    }
+  }
+}
