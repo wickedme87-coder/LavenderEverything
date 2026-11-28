@@ -3,6 +3,7 @@ package com.example.data.repository
 import android.content.Context
 import com.example.R
 import com.example.data.model.ChatMessage
+import com.example.data.model.ChatMeetupProposal
 import com.example.data.model.DiscoveryPet
 import com.example.data.model.DogPark
 import com.example.data.model.EnergyLevel
@@ -13,6 +14,7 @@ import com.example.data.model.PetActivityLog
 import com.example.data.model.PetMatch
 import com.example.data.model.PetProfile
 import com.example.data.model.PetSwipe
+import com.example.data.model.PlayActivity
 import com.example.data.model.SavedPet
 import com.example.data.model.UserProfile
 import com.google.firebase.Firebase
@@ -244,6 +246,29 @@ class PawMatesRepository(
         )
     }
 
+    fun observeMeetupProposals(roomId: String, userId: String): Flow<List<ChatMeetupProposal>> = flow {
+        require(roomId.isNotBlank()) { "Room ID must not be blank" }
+        require(userId.isNotBlank()) { "User ID must not be blank" }
+        val path = "match_rooms/$roomId/meetup_proposals"
+        emitAll(
+            db.collection("match_rooms")
+                .document(roomId)
+                .collection("meetup_proposals")
+                .whereArrayContains("participantUids", userId)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(ChatMeetupProposal::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(
+                            compareByDescending<ChatMeetupProposal> { it.createdAt?.seconds ?: Long.MAX_VALUE }
+                        )
+                }
+                .catch { error ->
+                    logStreamError(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
     suspend fun saveMyPet(pet: PetProfile, ownerDisplayName: String): Result<String> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pets"
         return try {
@@ -258,6 +283,8 @@ class PawMatesRepository(
             require(safeBreed.isNotEmpty()) { "Pet breed is required" }
             val safeAge = pet.resolvedAgeYears().coerceIn(0L, 30L)
             val safeActivities = pet.activities.take(6)
+            val safePlayStyles = pet.favoredPlayStyles.take(6)
+            val cleanBirthDate = pet.birthDate?.takeIf { it.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) }
             val safeBio = pet.bio.trim().take(240)
             val safeNeighborhood = pet.neighborhood.trim().ifBlank { "Mission Dolores" }.take(80)
             val safeAvatar = pet.avatarKey.ifBlank { "img_pet_golden" }.take(60)
@@ -279,6 +306,8 @@ class PawMatesRepository(
                     "size" to pet.size,
                     "energyLevel" to pet.energyLevel,
                     "activities" to safeActivities,
+                    "favoredPlayStyles" to safePlayStyles,
+                    "birthDate" to cleanBirthDate,
                     "bio" to safeBio,
                     "vaccineVerified" to pet.vaccineVerified,
                     "spayedNeutered" to pet.spayedNeutered,
@@ -306,6 +335,8 @@ class PawMatesRepository(
                     "size" to pet.size,
                     "energyLevel" to pet.energyLevel,
                     "activities" to safeActivities,
+                    "favoredPlayStyles" to safePlayStyles,
+                    "birthDate" to (cleanBirthDate ?: FieldValue.delete()),
                     "bio" to safeBio,
                     "vaccineVerified" to pet.vaccineVerified,
                     "spayedNeutered" to pet.spayedNeutered,
@@ -341,6 +372,8 @@ class PawMatesRepository(
                     "size" to pet.size,
                     "energyLevel" to pet.energyLevel,
                     "activities" to safeActivities,
+                    "favoredPlayStyles" to safePlayStyles,
+                    "birthDate" to cleanBirthDate,
                     "bio" to safeBio,
                     "vaccineVerified" to pet.vaccineVerified,
                     "spayedNeutered" to pet.spayedNeutered,
@@ -369,6 +402,8 @@ class PawMatesRepository(
                     "size" to pet.size,
                     "energyLevel" to pet.energyLevel,
                     "activities" to safeActivities,
+                    "favoredPlayStyles" to safePlayStyles,
+                    "birthDate" to (cleanBirthDate ?: FieldValue.delete()),
                     "bio" to safeBio,
                     "vaccineVerified" to pet.vaccineVerified,
                     "spayedNeutered" to pet.spayedNeutered,
@@ -735,6 +770,185 @@ class PawMatesRepository(
         }
     }
 
+    suspend fun proposeChatMeetup(
+        room: MatchRoom,
+        park: DogPark,
+        scheduledAtMillis: Long,
+        activity: String,
+        notes: String,
+        proposerName: String
+    ): Result<String> {
+        var docPath = "match_rooms/${room.id}/meetup_proposals"
+        return try {
+            val uid = requireUserId()
+            require(room.id.isNotBlank()) { "Match room ID is missing" }
+            require(room.mutualConfirmed) { "Chat proposals require mutual match confirmation." }
+            require(uid in room.participantUids) { "Only matched participants can propose playdates." }
+            require(scheduledAtMillis > 0L) { "Valid date and time are required" }
+
+            val cleanProposerName = proposerName.trim().ifBlank { "Pet Owner" }.take(60)
+            val cleanActivity = activity.trim().ifBlank { PlayActivity.OFF_LEASH_PLAY.label }.take(40)
+            val cleanNotes = notes.trim().take(240)
+            val cleanParkId = park.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128).ifBlank { "park_default" }
+
+            val roomRef = db.collection("match_rooms").document(room.id)
+            val propRef = roomRef.collection("meetup_proposals").document()
+            docPath = propRef.path
+
+            val payload = mapOf(
+                "roomId" to room.id,
+                "participantUids" to room.participantUids,
+                "proposerId" to uid,
+                "proposerName" to cleanProposerName,
+                "parkId" to cleanParkId,
+                "parkName" to park.name.trim().take(80),
+                "parkAddress" to park.address.trim().take(140),
+                "parkLat" to park.latitude.coerceIn(-90.0, 90.0),
+                "parkLng" to park.longitude.coerceIn(-180.0, 180.0),
+                "scheduledAtMillis" to scheduledAtMillis,
+                "activity" to cleanActivity,
+                "status" to "pending",
+                "notes" to cleanNotes.ifBlank { null },
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+
+            propRef.set(payload).await()
+
+            // Also post a chat message indicating the meetup proposal
+            val msgRef = roomRef.collection("messages").document()
+            val msgPayload = mapOf(
+                "roomId" to room.id,
+                "senderId" to uid,
+                "senderName" to cleanProposerName,
+                "participantUids" to room.participantUids,
+                "text" to "📅 Proposed a playdate at ${park.name} ($cleanActivity)",
+                "messageType" to "meetup_invite",
+                "parkName" to park.name.trim().take(80),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            msgRef.set(msgPayload).await()
+
+            roomRef.update(
+                mapOf(
+                    "status" to "meetup_planned",
+                    "lastMessage" to "📅 Playdate proposed at ${park.name}",
+                    "lastSenderId" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            Result.success(propRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun respondToChatMeetupProposal(
+        room: MatchRoom,
+        proposal: ChatMeetupProposal,
+        accept: Boolean,
+        responderName: String
+    ): Result<Unit> {
+        var docPath = "match_rooms/${room.id}/meetup_proposals/${proposal.id}"
+        return try {
+            val uid = requireUserId()
+            require(proposal.id.isNotBlank()) { "Proposal ID is required" }
+            require(uid in room.participantUids) { "Only participants can respond" }
+            require(proposal.status == "pending") { "Proposal has already been resolved" }
+
+            val newStatus = if (accept) "confirmed" else "declined"
+            val roomRef = db.collection("match_rooms").document(room.id)
+            val propRef = roomRef.collection("meetup_proposals").document(proposal.id)
+            docPath = propRef.path
+
+            val updatePayload = mutableMapOf<String, Any>(
+                "status" to newStatus,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (accept) {
+                updatePayload["confirmedByUid"] = uid
+            }
+            propRef.update(updatePayload).await()
+
+            // Post a notice message in the chat
+            val msgRef = roomRef.collection("messages").document()
+            val cleanResponder = responderName.trim().ifBlank { "Pet Owner" }.take(60)
+            val noticeText = if (accept) {
+                "🎉 Playdate confirmed at ${proposal.parkName} by $cleanResponder!"
+            } else {
+                "Playdate proposal at ${proposal.parkName} was declined."
+            }
+            val msgPayload = mapOf(
+                "roomId" to room.id,
+                "senderId" to uid,
+                "senderName" to cleanResponder,
+                "participantUids" to room.participantUids,
+                "text" to noticeText,
+                "messageType" to "text",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            msgRef.set(msgPayload).await()
+
+            // If accepted, also record the meetup in the user's /users/{uid}/meetups collection so it shows in their Park Meetups screen!
+            if (accept) {
+                val otherPetName = room.otherPetName(uid)
+                val otherOwnerName = room.otherOwnerName(uid)
+                val otherAvatar = room.otherAvatarKey(uid)
+
+                val userMeetupRef = db.collection("users").document(uid).collection("meetups").document()
+                val meetupPayload = mapOf(
+                    "userId" to uid,
+                    "matchId" to room.id,
+                    "otherPetName" to otherPetName.take(40),
+                    "otherOwnerName" to otherOwnerName.take(60),
+                    "avatarKey" to otherAvatar.take(60),
+                    "parkId" to proposal.parkId.ifBlank { "park_default" }.take(128),
+                    "parkName" to proposal.parkName.take(80),
+                    "parkAddress" to proposal.parkAddress.take(140),
+                    "parkLat" to proposal.parkLat.coerceIn(-90.0, 90.0),
+                    "parkLng" to proposal.parkLng.coerceIn(-180.0, 180.0),
+                    "scheduledAtMillis" to proposal.scheduledAtMillis,
+                    "activity" to proposal.activity.take(40),
+                    "status" to "scheduled",
+                    "checkedSafetyIds" to listOf("neutral_ground", "loose_leashes"),
+                    "notes" to (proposal.notes.take(240).ifBlank { "Playdate organized via in-chat meetup planner" }),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                userMeetupRef.set(meetupPayload).await()
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteChatMessage(roomId: String, messageId: String): Result<Unit> {
+        var docPath = "match_rooms/$roomId/messages/$messageId"
+        return try {
+            val uid = requireUserId()
+            require(roomId.isNotBlank()) { "Room ID required" }
+            require(messageId.isNotBlank()) { "Message ID required" }
+            val msgRef = db.collection("match_rooms").document(roomId).collection("messages").document(messageId)
+            docPath = msgRef.path
+            msgRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun scheduleParkMeetup(
         match: PetMatch,
         park: DogPark,
@@ -910,6 +1124,8 @@ class PawMatesRepository(
                 "size" to candidate.size.name,
                 "energyLevel" to candidate.energyLevel.name,
                 "activities" to candidate.activities.take(6),
+                "favoredPlayStyles" to candidate.favoredPlayStyles.take(6),
+                "birthDate" to candidate.birthDate?.trim()?.takeIf { it.isNotBlank() }?.take(10),
                 "bio" to candidate.bio.trim().take(240),
                 "vaccineVerified" to candidate.vaccineVerified,
                 "spayedNeutered" to candidate.spayedNeutered,

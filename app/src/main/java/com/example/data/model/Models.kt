@@ -48,6 +48,42 @@ enum class PlayActivity(val label: String, val shortLabel: String) {
     }
 }
 
+enum class FavoredPlayStyle(val label: String) {
+    FETCH("Fetch"),
+    CHASE("Chase"),
+    WRESTLING("Wrestling"),
+    TUG_OF_WAR("Tug-of-War"),
+    PARALLEL_SNIFF("Parallel Sniff"),
+    KEEP_AWAY("Keep-Away");
+
+    companion object {
+        val allLabels: List<String> = entries.map { it.label }
+    }
+}
+
+fun isBirthMonth(birthDate: String?, referenceDate: java.time.LocalDate = java.time.LocalDate.now()): Boolean {
+    if (birthDate.isNullOrBlank() || birthDate.length < 7) return false
+    return runCatching {
+        val parts = birthDate.split("-")
+        if (parts.size >= 2) {
+            val month = parts[1].toInt()
+            month == referenceDate.monthValue
+        } else false
+    }.getOrDefault(false)
+}
+
+fun isBirthdayToday(birthDate: String?, referenceDate: java.time.LocalDate = java.time.LocalDate.now()): Boolean {
+    if (birthDate.isNullOrBlank() || birthDate.length < 10) return false
+    return runCatching {
+        val parts = birthDate.split("-")
+        if (parts.size >= 3) {
+            val month = parts[1].toInt()
+            val day = parts[2].toInt()
+            month == referenceDate.monthValue && day == referenceDate.dayOfMonth
+        } else false
+    }.getOrDefault(false)
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -71,6 +107,8 @@ data class PetProfile(
     val size: String = PetSize.MEDIUM.name,
     val energyLevel: String = EnergyLevel.MODERATE.name,
     val activities: List<String> = emptyList(),
+    val favoredPlayStyles: List<String> = emptyList(),
+    val birthDate: String? = null,
     val bio: String = "",
     val vaccineVerified: Boolean = true,
     val spayedNeutered: Boolean = true,
@@ -106,6 +144,8 @@ data class DiscoveryPet(
     val size: String = PetSize.MEDIUM.name,
     val energyLevel: String = EnergyLevel.MODERATE.name,
     val activities: List<String> = emptyList(),
+    val favoredPlayStyles: List<String> = emptyList(),
+    val birthDate: String? = null,
     val bio: String = "",
     val vaccineVerified: Boolean = true,
     val spayedNeutered: Boolean = true,
@@ -263,6 +303,8 @@ data class SavedPet(
     val size: String = PetSize.MEDIUM.name,
     val energyLevel: String = EnergyLevel.MODERATE.name,
     val activities: List<String> = emptyList(),
+    val favoredPlayStyles: List<String> = emptyList(),
+    val birthDate: String? = null,
     val bio: String = "",
     val vaccineVerified: Boolean = true,
     val spayedNeutered: Boolean = true,
@@ -294,6 +336,8 @@ data class SavedPet(
         size = PetSize.fromRaw(size),
         energyLevel = EnergyLevel.fromRaw(energyLevel),
         activities = activities,
+        favoredPlayStyles = favoredPlayStyles,
+        birthDate = birthDate,
         bio = bio,
         vaccineVerified = vaccineVerified,
         spayedNeutered = spayedNeutered,
@@ -342,6 +386,8 @@ data class NearbyPetCandidate(
     val size: PetSize,
     val energyLevel: EnergyLevel,
     val activities: List<String>,
+    val favoredPlayStyles: List<String> = emptyList(),
+    val birthDate: String? = null,
     val bio: String,
     val vaccineVerified: Boolean,
     val spayedNeutered: Boolean,
@@ -478,5 +524,52 @@ data class RecommendedPetMatch(
 data class RecommendationFeed(
     val summary: RecommendationContextSummary = RecommendationContextSummary(),
     val items: List<RecommendedPetMatch> = emptyList()
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChatMeetupProposal(
+    @DocumentId val id: String = "",
+    val roomId: String = "",
+    val participantUids: List<String> = emptyList(),
+    val proposerId: String = "",
+    val proposerName: String = "",
+    val parkId: String = "",
+    val parkName: String = "",
+    val parkAddress: String = "",
+    val parkLat: Double = 0.0,
+    val parkLng: Double = 0.0,
+    val scheduledAtMillis: Long = 0L,
+    val activity: String = PlayActivity.OFF_LEASH_PLAY.label,
+    val status: String = "pending", // "pending", "confirmed", "declined"
+    val confirmedByUid: String? = null,
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class GeminiCompatibilityInsight(
+    val targetPetId: String = "",
+    val score: Int = 88,
+    val headline: String = "",
+    val summary: String = "",
+    val matchedTraits: List<String> = emptyList(),
+    val meetupTip: String = ""
+)
+
+data class BreedMatchRecommendation(
+    val breedName: String = "",
+    val compatibilityScore: Int = 92,
+    val complementaryReason: String = "",
+    val sharedPlayStyles: List<String> = emptyList(),
+    val idealParkSetting: String = "",
+    val introductionTip: String = ""
+)
+
+data class BreedSuggestionAnalysis(
+    val petName: String = "",
+    val analyzedEnergy: String = "",
+    val analyzedPlayStyleSummary: String = "",
+    val recommendations: List<BreedMatchRecommendation> = emptyList()
 )
 

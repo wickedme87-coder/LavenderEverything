@@ -24,6 +24,7 @@ data class NotificationPreferences(
 object PawMatesNotificationHelper {
     const val CHANNEL_PLAYDATE_REQUESTS = "pawmates_playdate_requests"
     const val CHANNEL_CHAT_MESSAGES = "pawmates_chat_messages"
+    const val CHANNEL_BIRTHDAYS = "pawmates_birthdays"
 
     const val EXTRA_TARGET_ROUTE = "pawmates_target_route"
     const val EXTRA_ROOM_ID = "pawmates_room_id"
@@ -55,8 +56,18 @@ object PawMatesNotificationHelper {
             enableVibration(true)
         }
 
+        val birthdayChannel = NotificationChannel(
+            CHANNEL_BIRTHDAYS,
+            "Pet Birthdays & Milestones",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Celebratory birthday greetings and cake alerts for your pet and favorite playmates."
+            enableVibration(false)
+        }
+
         manager.createNotificationChannel(requestsChannel)
         manager.createNotificationChannel(chatChannel)
+        manager.createNotificationChannel(birthdayChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -179,6 +190,50 @@ object PawMatesNotificationHelper {
 
         runCatching {
             NotificationManagerCompat.from(context).notify(("chat_${room.id}").hashCode(), notification)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun notifyPetBirthday(context: Context, petId: String, petName: String, isOwnerPet: Boolean) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannels(context)
+
+        val todayKey = java.time.LocalDate.now().toString()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val dedupeKey = "bday_${petId}_$todayKey"
+        if (prefs.getBoolean(dedupeKey, false)) return
+
+        val title = if (isOwnerPet) "🎂 Happy Birthday, $petName!" else "🎂 It's $petName's Birthday Today!"
+        val body = if (isOwnerPet) {
+            "Wishing $petName a wonderful birthday filled with playdates and treats!"
+        } else {
+            "Your playdate buddy $petName celebrates their birthday today. Send a playdate invite to celebrate!"
+        }
+        val targetRoute = if (isOwnerPet) "my_pet" else "discover"
+        val pendingIntent = buildDeepLinkPendingIntent(
+            context = context,
+            targetRoute = targetRoute,
+            roomId = "",
+            requestCode = ("bday_$petId").hashCode()
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_BIRTHDAYS)
+            .setSmallIcon(R.mipmap.ic_launcher_round)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val posted = runCatching {
+            NotificationManagerCompat.from(context).notify(("bday_$petId").hashCode(), notification)
+            true
+        }.getOrDefault(false)
+
+        if (posted) {
+            prefs.edit().putBoolean(dedupeKey, true).apply()
         }
     }
 
