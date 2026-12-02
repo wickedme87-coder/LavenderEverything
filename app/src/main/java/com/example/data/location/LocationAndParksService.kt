@@ -2,8 +2,11 @@ package com.example.data.location
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Looper
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.example.data.model.DogPark
 import com.example.data.model.EnergyLevel
@@ -26,11 +29,18 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+enum class LocationPermissionLevel {
+    NONE,
+    APPROXIMATE,
+    PRECISE
+}
+
 data class GeoPoint(
     val latitude: Double,
     val longitude: Double,
     val neighborhoodLabel: String = "Mission Dolores",
-    val isLiveGps: Boolean = false
+    val isLiveGps: Boolean = false,
+    val hasPreciseLocation: Boolean = false
 )
 
 object LocationAndParksService {
@@ -38,7 +48,8 @@ object LocationAndParksService {
         latitude = 37.7685,
         longitude = -122.4216,
         neighborhoodLabel = "Mission Dolores",
-        isLiveGps = false
+        isLiveGps = false,
+        hasPreciseLocation = false
     )
 
     fun hasCoarseLocationPermission(context: Context): Boolean {
@@ -58,14 +69,33 @@ object LocationAndParksService {
     fun hasAnyLocationPermission(context: Context): Boolean =
         hasFineLocationPermission(context) || hasCoarseLocationPermission(context)
 
+    fun getLocationPermissionLevel(context: Context): LocationPermissionLevel {
+        return when {
+            hasFineLocationPermission(context) -> LocationPermissionLevel.PRECISE
+            hasCoarseLocationPermission(context) -> LocationPermissionLevel.APPROXIMATE
+            else -> LocationPermissionLevel.NONE
+        }
+    }
+
+    fun openAppLocationSettings(context: Context) {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null)
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun resolveCurrentLocation(context: Context): GeoPoint {
         if (!hasAnyLocationPermission(context)) {
             return DEFAULT_POINT
         }
+        val isPrecise = hasFineLocationPermission(context)
         return try {
             val client = LocationServices.getFusedLocationProviderClient(context)
-            val priority = if (hasFineLocationPermission(context)) {
+            val priority = if (isPrecise) {
                 Priority.PRIORITY_HIGH_ACCURACY
             } else {
                 Priority.PRIORITY_BALANCED_POWER_ACCURACY
@@ -76,14 +106,15 @@ object LocationAndParksService {
                 GeoPoint(
                     latitude = lastLoc.latitude,
                     longitude = lastLoc.longitude,
-                    neighborhoodLabel = "Your Neighborhood",
-                    isLiveGps = true
+                    neighborhoodLabel = if (isPrecise) "Your Neighborhood" else "Approximate Area",
+                    isLiveGps = true,
+                    hasPreciseLocation = isPrecise
                 )
             } else {
-                DEFAULT_POINT
+                DEFAULT_POINT.copy(hasPreciseLocation = isPrecise)
             }
         } catch (_: Exception) {
-            DEFAULT_POINT
+            DEFAULT_POINT.copy(hasPreciseLocation = isPrecise)
         }
     }
 

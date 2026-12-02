@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.location.GeoPoint
 import com.example.data.location.LocationAndParksService
+import com.example.data.location.LocationPermissionLevel
+import com.example.data.model.ChatMeetupProposal
 import com.example.data.model.ChatMessage
 import com.example.data.model.DiscoveryFilters
 import com.example.data.model.DiscoveryPet
@@ -103,6 +105,12 @@ class PawMatesViewModel(
 
     private val _hasLocationPermission = MutableStateFlow(false)
     val hasLocationPermission: StateFlow<Boolean> = _hasLocationPermission.asStateFlow()
+
+    private val _hasFineLocationPermission = MutableStateFlow(false)
+    val hasFineLocationPermission: StateFlow<Boolean> = _hasFineLocationPermission.asStateFlow()
+
+    private val _locationPermissionLevel = MutableStateFlow(LocationPermissionLevel.NONE)
+    val locationPermissionLevel: StateFlow<LocationPermissionLevel> = _locationPermissionLevel.asStateFlow()
 
     private val _discoverMode = MutableStateFlow(DiscoverMode.MAP)
     val discoverMode: StateFlow<DiscoverMode> = _discoverMode.asStateFlow()
@@ -238,6 +246,8 @@ class PawMatesViewModel(
                     size = PetSize.fromRaw(pet.size),
                     energyLevel = EnergyLevel.fromRaw(pet.energyLevel),
                     activities = pet.activities,
+                    favoredPlayStyles = pet.favoredPlayStyles,
+                    birthDate = pet.birthDate,
                     bio = pet.bio,
                     vaccineVerified = pet.vaccineVerified,
                     spayedNeutered = pet.spayedNeutered,
@@ -336,6 +346,8 @@ class PawMatesViewModel(
                     size = PetSize.fromRaw(pet.size),
                     energyLevel = EnergyLevel.fromRaw(pet.energyLevel),
                     activities = pet.activities,
+                    favoredPlayStyles = pet.favoredPlayStyles,
+                    birthDate = pet.birthDate,
                     bio = pet.bio,
                     vaccineVerified = pet.vaccineVerified,
                     spayedNeutered = pet.spayedNeutered,
@@ -562,7 +574,10 @@ class PawMatesViewModel(
     }
 
     fun refreshLocation(context: Context) {
-        _hasLocationPermission.value = LocationAndParksService.hasAnyLocationPermission(context)
+        val level = LocationAndParksService.getLocationPermissionLevel(context)
+        _locationPermissionLevel.value = level
+        _hasLocationPermission.value = level != LocationPermissionLevel.NONE
+        _hasFineLocationPermission.value = level == LocationPermissionLevel.PRECISE
         viewModelScope.launch {
             val resolved = LocationAndParksService.resolveCurrentLocation(context)
             _currentLocation.value = resolved
@@ -643,6 +658,11 @@ class PawMatesViewModel(
             .toUiState("Failed to load messages")
     }
 
+    fun observeMeetupProposals(roomId: String): Flow<UiState<List<ChatMeetupProposal>>> {
+        return repository.observeMeetupProposals(roomId, currentUserId)
+            .toUiState("Failed to load playdate proposals")
+    }
+
     fun swipePet(candidate: NearbyPetCandidate, action: String) {
         viewModelScope.launch {
             if (_selectedPetId.value == candidate.id) {
@@ -714,6 +734,63 @@ class PawMatesViewModel(
         }
     }
 
+    fun proposeChatMeetup(
+        room: MatchRoom,
+        park: DogPark,
+        scheduledAtMillis: Long,
+        activity: String,
+        notes: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.proposeChatMeetup(
+                room = room,
+                park = park,
+                scheduledAtMillis = scheduledAtMillis,
+                activity = activity,
+                notes = notes,
+                proposerName = ownerDisplayName
+            ).onSuccess {
+                _statusBanner.value = "Playdate proposed at ${park.name}!"
+                onComplete(true)
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Couldn't send playdate proposal"
+                onComplete(false)
+            }
+        }
+    }
+
+    fun respondToChatMeetupProposal(
+        room: MatchRoom,
+        proposal: ChatMeetupProposal,
+        accept: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.respondToChatMeetupProposal(
+                room = room,
+                proposal = proposal,
+                accept = accept,
+                responderName = ownerDisplayName
+            ).onSuccess {
+                _statusBanner.value = if (accept) {
+                    "Playdate confirmed at ${proposal.parkName}!"
+                } else {
+                    "Playdate proposal declined"
+                }
+            }.onFailure { err ->
+                _statusBanner.value = err.localizedMessage ?: "Couldn't update playdate proposal"
+            }
+        }
+    }
+
+    fun deleteChatMessage(roomId: String, messageId: String) {
+        viewModelScope.launch {
+            repository.deleteChatMessage(roomId, messageId)
+                .onSuccess { _statusBanner.value = "Message deleted" }
+                .onFailure { err -> _statusBanner.value = err.localizedMessage ?: "Couldn't delete message" }
+        }
+    }
+
     fun savePayLink(rawUrl: String?, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             repository.updateUserPayLink(rawUrl)
@@ -771,7 +848,14 @@ class PawMatesViewModel(
         viewModelScope.launch {
             val loc = _currentLocation.value
             val effectivePayLink = pet.payLink ?: userProfile.value?.payLink
+            val hasExistingPets = (myPetsState.value as? UiState.Success)?.data?.isNotEmpty() == true
+            val resolvedId = when {
+                pet.id.isNotBlank() -> pet.id
+                hasExistingPets -> "pet_${currentUserId.take(24)}_${System.currentTimeMillis()}"
+                else -> ""
+            }
             val enriched = pet.copy(
+                id = resolvedId,
                 latitude = loc.latitude,
                 longitude = loc.longitude,
                 neighborhood = pet.neighborhood.ifBlank { loc.neighborhoodLabel },
@@ -785,6 +869,20 @@ class PawMatesViewModel(
                 _statusBanner.value = err.localizedMessage ?: "Could not save pet profile"
                 onComplete(false)
             }
+        }
+    }
+
+    fun deleteMyPet(petId: String, petName: String, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            repository.deleteMyPet(petId)
+                .onSuccess {
+                    _statusBanner.value = "Removed $petName's profile"
+                    onComplete(true)
+                }
+                .onFailure { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Could not remove pet profile"
+                    onComplete(false)
+                }
         }
     }
 

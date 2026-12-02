@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -15,8 +16,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,24 +31,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,34 +70,44 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.data.billing.BillingUiState
+import com.example.data.billing.PawMatesBillingManager
 import com.example.data.media.PetPhotoHelper
 import com.example.data.model.EnergyLevel
+import com.example.data.model.FavoredPlayStyle
 import com.example.data.model.PetAvatarCatalog
 import com.example.data.model.PetProfile
 import com.example.data.model.PetSize
 import com.example.data.model.PlayActivity
 import com.example.notifications.PawMatesNotificationHelper
+import com.example.ui.components.PawMatesPlusCard
 import com.example.ui.components.PayLinkSetupCard
+import com.example.ui.components.PetMatchPreviewCard
 import com.example.ui.components.PetPhotoImage
+import com.example.ui.components.PetProfileDetailsCard
+import com.example.ui.components.PetProfileSwitcherRow
+import com.example.ui.components.SubscriptionSignupSheet
 import com.example.ui.components.VerifiedPetBadge
 import com.example.ui.theme.MeadowSage
 import com.example.ui.viewmodel.PawMatesViewModel
 import com.example.ui.viewmodel.UiState
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MyPetScreen(
     viewModel: PawMatesViewModel,
     userDisplayName: String,
     userEmail: String,
     onSignOut: () -> Unit,
+    billingManager: PawMatesBillingManager? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -108,7 +116,19 @@ fun MyPetScreen(
     val myPetsState by viewModel.myPetsState.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     val notificationPrefs by viewModel.notificationPrefs.collectAsStateWithLifecycle()
-    val existingPet = (myPetsState as? UiState.Success)?.data?.firstOrNull()
+    val billingState by (billingManager?.uiState ?: remember {
+        kotlinx.coroutines.flow.MutableStateFlow(BillingUiState())
+    }).collectAsStateWithLifecycle()
+    var showSubscriptionSheet by rememberSaveable { mutableStateOf(false) }
+    var showLicenseDialog by rememberSaveable { mutableStateOf(false) }
+    val myPets = (myPetsState as? UiState.Success)?.data.orEmpty()
+    var selectedPetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var isAddingNewPet by rememberSaveable { mutableStateOf(false) }
+    val existingPet = if (isAddingNewPet) {
+        null
+    } else {
+        myPets.firstOrNull { it.id == selectedPetId } ?: myPets.firstOrNull()
+    }
     val resolvedPayLink = userProfile?.payLink ?: existingPet?.payLink
 
     var hasNotifPermission by remember {
@@ -140,9 +160,12 @@ fun MyPetScreen(
     var petName by remember { mutableStateOf("") }
     var breed by remember { mutableStateOf("") }
     var ageYears by remember { mutableIntStateOf(2) }
+    var ageYearsInput by remember { mutableStateOf("2") }
+    var birthDate by remember { mutableStateOf("") }
     var selectedSize by remember { mutableStateOf(PetSize.MEDIUM) }
     var selectedEnergy by remember { mutableStateOf(EnergyLevel.MODERATE) }
     var selectedActivities by remember { mutableStateOf(setOf(PlayActivity.OFF_LEASH_PLAY.label, PlayActivity.FETCH.label)) }
+    var selectedPlayStyles by remember { mutableStateOf(setOf(FavoredPlayStyle.FETCH.label, FavoredPlayStyle.PARALLEL_SNIFF.label)) }
     var bio by remember { mutableStateOf("") }
     var neighborhood by remember { mutableStateOf("Mission Dolores") }
     var avatarKey by remember { mutableStateOf("img_pet_golden") }
@@ -155,33 +178,81 @@ fun MyPetScreen(
     var spayedNeutered by remember { mutableStateOf(true) }
     var leashFriendly by remember { mutableStateOf(true) }
     var discoverable by remember { mutableStateOf(true) }
-    var hydrated by remember { mutableStateOf(false) }
+    var showValidationErrors by remember { mutableStateOf(false) }
+    var isSavingPet by remember { mutableStateOf(false) }
+    var lastHydratedKey by remember { mutableStateOf<String?>(null) }
 
     var pendingCameraUriString by rememberSaveable { mutableStateOf<String?>(null) }
     var isProcessingPhoto by remember { mutableStateOf(false) }
     var cameraPermissionDenied by remember { mutableStateOf(false) }
 
-    LaunchedEffect(existingPet) {
-        if (existingPet != null && !hydrated) {
-            petName = existingPet.name
-            breed = existingPet.breed
-            ageYears = existingPet.resolvedAgeYears().toInt()
-            selectedSize = PetSize.fromRaw(existingPet.size)
-            selectedEnergy = EnergyLevel.fromRaw(existingPet.energyLevel)
-            selectedActivities = existingPet.activities.toSet()
-            bio = existingPet.bio
-            neighborhood = existingPet.neighborhood
-            avatarKey = existingPet.avatarKey
-            photoUri = existingPet.photoUri
-            photoData = existingPet.photoData
-            vaccinationDocProvided = existingPet.vaccinationDocProvided
-            vaccinationDocName = existingPet.vaccinationDocName
-            vaccinationDocUri = existingPet.vaccinationDocUri
-            vaccineVerified = existingPet.vaccineVerified
-            spayedNeutered = existingPet.spayedNeutered
-            leashFriendly = existingPet.leashFriendly
-            discoverable = existingPet.discoverable
-            hydrated = true
+    fun resetDraftFields() {
+        petName = ""
+        breed = ""
+        ageYears = 2
+        ageYearsInput = "2"
+        birthDate = ""
+        selectedSize = PetSize.MEDIUM
+        selectedEnergy = EnergyLevel.MODERATE
+        selectedActivities = setOf(PlayActivity.OFF_LEASH_PLAY.label, PlayActivity.FETCH.label)
+        selectedPlayStyles = setOf(FavoredPlayStyle.FETCH.label, FavoredPlayStyle.PARALLEL_SNIFF.label)
+        bio = ""
+        neighborhood = myPets.firstOrNull()?.neighborhood ?: "Mission Dolores"
+        avatarKey = "img_pet_golden"
+        photoUri = null
+        photoData = null
+        vaccinationDocProvided = false
+        vaccinationDocName = null
+        vaccinationDocUri = null
+        vaccineVerified = true
+        spayedNeutered = true
+        leashFriendly = true
+        discoverable = true
+        showValidationErrors = false
+    }
+
+    LaunchedEffect(existingPet?.id, isAddingNewPet, myPets) {
+        val targetKey = when {
+            isAddingNewPet -> "__new__"
+            existingPet != null -> existingPet.id
+            else -> null
+        }
+        if (!isAddingNewPet && existingPet != null && selectedPetId != existingPet.id) {
+            selectedPetId = existingPet.id
+        }
+        if (targetKey != null && targetKey != lastHydratedKey) {
+            if (isAddingNewPet) {
+                resetDraftFields()
+            } else if (existingPet != null) {
+                petName = existingPet.name
+                breed = existingPet.breed
+                val resolvedAge = existingPet.resolvedAgeYears().toInt().coerceIn(0, 30)
+                ageYears = resolvedAge
+                ageYearsInput = resolvedAge.toString()
+                birthDate = existingPet.birthDate.orEmpty()
+                selectedSize = PetSize.fromRaw(existingPet.size)
+                selectedEnergy = EnergyLevel.fromRaw(existingPet.energyLevel)
+                selectedActivities = existingPet.activities.ifEmpty {
+                    listOf(PlayActivity.OFF_LEASH_PLAY.label, PlayActivity.FETCH.label)
+                }.toSet()
+                selectedPlayStyles = existingPet.favoredPlayStyles.ifEmpty {
+                    listOf(FavoredPlayStyle.FETCH.label)
+                }.toSet()
+                bio = existingPet.bio
+                neighborhood = existingPet.neighborhood
+                avatarKey = existingPet.avatarKey
+                photoUri = existingPet.photoUri
+                photoData = existingPet.photoData
+                vaccinationDocProvided = existingPet.vaccinationDocProvided
+                vaccinationDocName = existingPet.vaccinationDocName
+                vaccinationDocUri = existingPet.vaccinationDocUri
+                vaccineVerified = existingPet.vaccineVerified
+                spayedNeutered = existingPet.spayedNeutered
+                leashFriendly = existingPet.leashFriendly
+                discoverable = existingPet.discoverable
+                showValidationErrors = false
+            }
+            lastHydratedKey = targetKey
         }
     }
 
@@ -289,7 +360,7 @@ fun MyPetScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "My Pet Profile",
+                        text = stringResource(R.string.pet_profile_title),
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
@@ -308,6 +379,47 @@ fun MyPetScreen(
                     Text("Sign Out")
                 }
             }
+
+            PetProfileSwitcherRow(
+                pets = myPets,
+                selectedPetId = existingPet?.id,
+                isAddingNew = isAddingNewPet,
+                onSelectPet = { pet ->
+                    isAddingNewPet = false
+                    selectedPetId = pet.id
+                    lastHydratedKey = null
+                },
+                onStartAddPet = {
+                    isAddingNewPet = true
+                    lastHydratedKey = null
+                },
+                onDeleteSelectedPet = { pet ->
+                    viewModel.deleteMyPet(pet.id, pet.name) { deleted ->
+                        if (deleted) {
+                            selectedPetId = null
+                            isAddingNewPet = false
+                            lastHydratedKey = null
+                        }
+                    }
+                }
+            )
+
+            PetMatchPreviewCard(
+                petName = petName,
+                breed = breed,
+                ageYears = ageYears,
+                size = selectedSize,
+                energyLevel = selectedEnergy,
+                activities = selectedActivities,
+                favoredPlayStyles = selectedPlayStyles,
+                bio = bio,
+                neighborhood = neighborhood,
+                avatarKey = avatarKey,
+                photoUri = photoUri,
+                photoData = photoData,
+                hasVerifiedDocs = vaccineVerified && (vaccinationDocProvided || !vaccinationDocName.isNullOrBlank()),
+                vaccinationDocName = vaccinationDocName
+            )
 
             // Camera Capture + Photo Picker + Preset Avatar Row
             Surface(
@@ -505,130 +617,59 @@ fun MyPetScreen(
                 }
             }
 
-            // Core Details
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedTextField(
-                        value = petName,
-                        onValueChange = { if (it.length <= 40) petName = it },
-                        label = { Text("Pet Name") },
-                        placeholder = { Text("e.g., Sunny") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("pet_name_input")
-                    )
-                    OutlinedTextField(
-                        value = breed,
-                        onValueChange = { if (it.length <= 60) breed = it },
-                        label = { Text("Breed") },
-                        placeholder = { Text("e.g., Golden Retriever") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("pet_breed_input")
-                    )
-                    OutlinedTextField(
-                        value = neighborhood,
-                        onValueChange = { if (it.length <= 80) neighborhood = it },
-                        label = { Text("Neighborhood") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    val ageStage = when {
-                        ageYears <= 1 -> "Puppy"
-                        ageYears <= 3 -> "Young Adult"
-                        ageYears <= 7 -> "Adult"
-                        else -> "Senior"
+            PetProfileDetailsCard(
+                petName = petName,
+                onPetNameChange = { petName = it },
+                breed = breed,
+                onBreedChange = { breed = it },
+                ageYearsInput = ageYearsInput,
+                onAgeYearsInputChange = { raw ->
+                    ageYearsInput = raw
+                    raw.toIntOrNull()?.takeIf { it in 0..30 }?.let { validAge ->
+                        ageYears = validAge
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Age: $ageYears ${if (ageYears == 1) "year" else "years"}",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = ageStage,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MeadowSage
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { if (ageYears > 0) ageYears-- },
-                                modifier = Modifier.testTag("pet_age_decrement")
-                            ) { Text("-") }
-                            OutlinedButton(
-                                onClick = { if (ageYears < 25) ageYears++ },
-                                modifier = Modifier.testTag("pet_age_increment")
-                            ) { Text("+") }
-                        }
+                },
+                ageYears = ageYears,
+                onIncrementAge = {
+                    if (ageYears < 30) {
+                        ageYears += 1
+                        ageYearsInput = ageYears.toString()
                     }
-
-                    Text("Size", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PetSize.entries.forEach { size ->
-                            FilterChip(
-                                selected = selectedSize == size,
-                                onClick = { selectedSize = size },
-                                label = { Text(size.label) }
-                            )
-                        }
+                },
+                onDecrementAge = {
+                    if (ageYears > 0) {
+                        ageYears -= 1
+                        ageYearsInput = ageYears.toString()
                     }
-
-                    Text("Energy Level", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        EnergyLevel.entries.forEach { energy ->
-                            FilterChip(
-                                selected = selectedEnergy == energy,
-                                onClick = { selectedEnergy = energy },
-                                label = { Text(energy.label) }
-                            )
-                        }
+                },
+                birthDate = birthDate,
+                onBirthDateChange = { birthDate = it },
+                neighborhood = neighborhood,
+                onNeighborhoodChange = { neighborhood = it },
+                bio = bio,
+                onBioChange = { bio = it },
+                selectedSize = selectedSize,
+                onSizeSelected = { selectedSize = it },
+                selectedEnergy = selectedEnergy,
+                onEnergySelected = { selectedEnergy = it },
+                selectedActivities = selectedActivities,
+                onToggleActivity = { label ->
+                    selectedActivities = if (label in selectedActivities && selectedActivities.size > 1) {
+                        selectedActivities - label
+                    } else {
+                        (selectedActivities + label).take(6).toSet()
                     }
-
-                    Text("Favorite Playdate Activities", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        PlayActivity.entries.forEach { act ->
-                            val selected = act.label in selectedActivities
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    selectedActivities = if (selected && selectedActivities.size > 1) {
-                                        selectedActivities - act.label
-                                    } else {
-                                        (selectedActivities + act.label).take(6).toSet()
-                                    }
-                                },
-                                leadingIcon = if (selected) {
-                                    { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp)) }
-                                } else null,
-                                label = { Text(act.label) }
-                            )
-                        }
+                },
+                selectedPlayStyles = selectedPlayStyles,
+                onTogglePlayStyle = { label ->
+                    selectedPlayStyles = if (label in selectedPlayStyles && selectedPlayStyles.size > 1) {
+                        selectedPlayStyles - label
+                    } else {
+                        (selectedPlayStyles + label).take(4).toSet()
                     }
-
-                    OutlinedTextField(
-                        value = bio,
-                        onValueChange = { if (it.length <= 240) bio = it },
-                        label = { Text("Playdate Bio") },
-                        placeholder = { Text("Tell neighbors about your pup's favorite games and greeting style.") },
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
+                },
+                showValidationErrors = showValidationErrors
+            )
 
             // Safety Badges, Vaccination Documentation & Discovery Visibility
             Surface(
@@ -864,6 +905,12 @@ fun MyPetScreen(
                 }
             }
 
+            PawMatesPlusCard(
+                billingState = billingState,
+                onOpenSignupSheet = { showSubscriptionSheet = true },
+                onManageInPlay = { billingManager?.openPlaySubscriptionsManagement(context) }
+            )
+
             PayLinkSetupCard(
                 savedPayLink = resolvedPayLink,
                 ownerName = userDisplayName.ifBlank { userEmail },
@@ -876,23 +923,49 @@ fun MyPetScreen(
 
             Button(
                 onClick = {
-                    val safeName = petName.trim().ifBlank { "Sunny" }
-                    val safeBreed = breed.trim().ifBlank { "Friendly Mix" }
+                    val trimmedName = petName.trim()
+                    val trimmedBreed = breed.trim()
+                    val trimmedBio = bio.trim()
+                    val parsedAge = ageYearsInput.toIntOrNull()
+                    val trimmedBirthDate = birthDate.trim()
+                    val validBirthDate = trimmedBirthDate.isEmpty() ||
+                        trimmedBirthDate.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
+
+                    if (trimmedName.isEmpty() ||
+                        trimmedBreed.isEmpty() ||
+                        trimmedBio.isEmpty() ||
+                        parsedAge == null ||
+                        parsedAge !in 0..30 ||
+                        !validBirthDate
+                    ) {
+                        showValidationErrors = true
+                        viewModel.showMessageBanner(
+                            "Please enter your pet's name, breed, valid age (0-30), and brief matching description."
+                        )
+                        return@Button
+                    }
+
+                    showValidationErrors = false
+                    isSavingPet = true
+                    val wasAddingNew = isAddingNewPet
+                    val existingIdsBeforeSave = myPets.map { it.id }.toSet()
                     viewModel.saveMyPet(
                         PetProfile(
                             id = existingPet?.id.orEmpty(),
-                            name = safeName,
-                            breed = safeBreed,
-                            age = ageYears.toLong(),
-                            ageYears = ageYears.toLong(),
+                            name = trimmedName,
+                            breed = trimmedBreed,
+                            age = parsedAge.toLong(),
+                            ageYears = parsedAge.toLong(),
+                            birthDate = trimmedBirthDate.ifBlank { null },
                             size = selectedSize.name,
                             energyLevel = selectedEnergy.name,
                             activities = selectedActivities.toList(),
-                            bio = bio.trim().ifBlank { "Always excited for a friendly park walk!" },
+                            favoredPlayStyles = selectedPlayStyles.toList(),
+                            bio = trimmedBio,
                             vaccineVerified = vaccineVerified,
                             spayedNeutered = spayedNeutered,
                             leashFriendly = leashFriendly,
-                            neighborhood = neighborhood,
+                            neighborhood = neighborhood.trim(),
                             avatarKey = avatarKey,
                             photoUri = photoUri,
                             photoData = photoData,
@@ -902,21 +975,136 @@ fun MyPetScreen(
                             discoverable = discoverable,
                             payLink = resolvedPayLink
                         )
-                    )
+                    ) { ok ->
+                        isSavingPet = false
+                        if (ok) {
+                            isAddingNewPet = false
+                            if (wasAddingNew) {
+                                val updatedPets = (viewModel.myPetsState.value as? UiState.Success)?.data.orEmpty()
+                                val newlyAdded = updatedPets.firstOrNull { it.id !in existingIdsBeforeSave }
+                                if (newlyAdded != null) {
+                                    selectedPetId = newlyAdded.id
+                                    lastHydratedKey = null
+                                }
+                            }
+                        }
+                    }
                 },
+                enabled = !isSavingPet,
                 shape = RoundedCornerShape(50),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
                     .testTag("save_pet_profile_button")
             ) {
-                Icon(Icons.Rounded.Save, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Save Pet Profile")
+                if (isSavingPet) {
+                    CircularProgressIndicator(
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Saving Profile...")
+                } else {
+                    Icon(Icons.Rounded.Save, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (isAddingNewPet) "Create Pet Profile" else "Save Pet Profile")
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Gavel,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "MIT License (2026)",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = "Copyright © 2026 Jasmine Ciara Kimberly Morgan",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { showLicenseDialog = true },
+                        modifier = Modifier.testTag("view_license_button")
+                    ) {
+                        Text("License")
+                    }
+                }
             }
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showSubscriptionSheet) {
+        SubscriptionSignupSheet(
+            billingState = billingState,
+            onDismiss = {
+                billingManager?.clearStatusMessage()
+                showSubscriptionSheet = false
+            },
+            onSubscribeTier = { tier ->
+                val activity = context as? Activity
+                if (activity != null && billingManager != null) {
+                    billingManager.launchSubscriptionPurchase(activity, tier)
+                } else {
+                    viewModel.showMessageBanner("Unable to launch Google Play checkout right now.")
+                }
+            },
+            onRefreshPlans = { billingManager?.refresh() },
+            onRestorePurchases = { billingManager?.restorePurchases() },
+            onManageInPlay = { billingManager?.openPlaySubscriptionsManagement(context) }
+        )
+    }
+
+    if (showLicenseDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicenseDialog = false },
+            title = { Text("MIT License") },
+            text = {
+                Text(
+                    text = "Copyright (c) 2026 Jasmine Ciara Kimberly Morgan\n\n" +
+                        "Permission is hereby granted, free of charge, to any person obtaining a copy " +
+                        "of this software and associated documentation files (the \"Software\"), to deal " +
+                        "in the Software without restriction, including without limitation the rights " +
+                        "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell " +
+                        "copies of the Software, and to permit persons to whom the Software is " +
+                        "furnished to do so, subject to the following conditions:\n\n" +
+                        "The above copyright notice and this permission notice shall be included in all " +
+                        "copies or substantial portions of the Software.\n\n" +
+                        "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showLicenseDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
     }
 }
 

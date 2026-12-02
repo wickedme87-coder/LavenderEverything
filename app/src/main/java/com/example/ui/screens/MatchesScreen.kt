@@ -8,12 +8,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +73,7 @@ import com.example.data.model.MatchRoom
 import com.example.data.model.PetAvatarCatalog
 import com.example.data.model.PetMatch
 import com.example.notifications.PawMatesNotificationHelper
+import com.example.ui.components.MatchChatInterface
 import com.example.ui.components.VerifiedPetBadge
 import com.example.ui.theme.GoldenAmber
 import com.example.ui.theme.MeadowSage
@@ -116,82 +120,191 @@ fun MatchesScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "PawMatches & Chat",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Text(
-            text = "Real-time chat unlocks once both pet owners mutually confirm a playdate match.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(12.dp))
+    val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val myPetsState by viewModel.myPetsState.collectAsStateWithLifecycle()
+    val nearbyParks by viewModel.nearbyParks.collectAsStateWithLifecycle()
+    var selectedWideRoomId by rememberSaveable { mutableStateOf<String?>(null) }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission && !dismissedBanner) {
-            NotificationOptInBanner(
-                onEnableClick = {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                },
-                onDismissClick = { dismissedBanner = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isWideScreen = maxWidth >= 600.dp
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "PawMatches & Chat",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                text = "Real-time chat unlocks once both pet owners mutually confirm a playdate match.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
-        }
 
-        when (val state = matchRoomsState) {
-            is UiState.Loading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPermission && !dismissedBanner) {
+                NotificationOptInBanner(
+                    onEnableClick = {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    },
+                    onDismissClick = { dismissedBanner = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                )
+                Spacer(Modifier.height(12.dp))
             }
 
-            is UiState.Error -> {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = state.message,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp)
-                    )
+            when (val state = matchRoomsState) {
+                is UiState.Loading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
-            }
 
-            is UiState.Success -> {
-                if (state.data.isEmpty()) {
-                    EmptyMatchesCard(
-                        onNavigateDiscover = onNavigateDiscover,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize()
+                is UiState.Error -> {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(state.data, key = { it.id }) { room ->
-                            MatchRoomCard(
-                                room = room,
-                                myUid = myUid,
-                                onConfirmMutual = { viewModel.confirmMutualMatch(room.id) },
-                                onOpenChat = { onOpenChat(room.id) },
-                                onPlanMeetup = { onScheduleMeetupForMatch(room.toPetMatch(myUid)) },
+                        Text(
+                            text = state.message,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+
+                is UiState.Success -> {
+                    if (state.data.isEmpty()) {
+                        EmptyMatchesCard(
+                            onNavigateDiscover = onNavigateDiscover,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                    } else if (isWideScreen) {
+                        val activeRoom = state.data.firstOrNull { it.id == selectedWideRoomId }
+                            ?: state.data.firstOrNull { it.mutualConfirmed }
+                            ?: state.data.first()
+
+                        LaunchedEffect(activeRoom.id) {
+                            selectedWideRoomId = activeRoom.id
+                            viewModel.setActiveChatRoomId(activeRoom.id)
+                        }
+                        DisposableEffect(Unit) {
+                            onDispose { viewModel.setActiveChatRoomId(null) }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .widthIn(max = 600.dp)
+                                    .weight(0.42f)
+                                    .fillMaxHeight()
+                            ) {
+                                items(state.data, key = { it.id }) { room ->
+                                    MatchRoomCard(
+                                        room = room,
+                                        myUid = myUid,
+                                        isSelected = room.id == activeRoom.id,
+                                        onConfirmMutual = { viewModel.confirmMutualMatch(room.id) },
+                                        onOpenChat = { selectedWideRoomId = room.id },
+                                        onPlanMeetup = { onScheduleMeetupForMatch(room.toPetMatch(myUid)) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            val messagesFlow = remember(activeRoom.id) { viewModel.observeChatMessages(activeRoom.id) }
+                            val messagesState by messagesFlow.collectAsStateWithLifecycle(initialValue = UiState.Loading)
+                            val proposalsFlow = remember(activeRoom.id) { viewModel.observeMeetupProposals(activeRoom.id) }
+                            val proposalsState by proposalsFlow.collectAsStateWithLifecycle(
+                                initialValue = UiState.Success(emptyList())
                             )
+                            val mySavedPayLink = userProfile?.payLink
+                                ?: (myPetsState as? UiState.Success)?.data?.firstOrNull()?.payLink
+
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = 2.dp,
+                                modifier = Modifier
+                                    .weight(0.58f)
+                                    .fillMaxHeight()
+                            ) {
+                                MatchChatInterface(
+                                    room = activeRoom,
+                                    myUid = myUid,
+                                    messagesState = messagesState,
+                                    proposalsState = proposalsState,
+                                    nearbyParks = nearbyParks,
+                                    mySavedPayLink = mySavedPayLink,
+                                    showBackButton = false,
+                                    onConfirmMutualMatch = { viewModel.confirmMutualMatch(activeRoom.id) },
+                                    onSendMessage = { text, onDone ->
+                                        viewModel.sendMessage(activeRoom, text, onSent = onDone)
+                                    },
+                                    onDeleteMessage = { msgId ->
+                                        viewModel.deleteChatMessage(activeRoom.id, msgId)
+                                    },
+                                    onSendPayLink = { url, note, saveToProfile, onDone ->
+                                        if (saveToProfile) {
+                                            viewModel.savePayLink(url)
+                                        }
+                                        viewModel.sendPayLinkInChat(activeRoom, url, note, onSent = onDone)
+                                    },
+                                    onProposeMeetup = { park, scheduledAtMillis, activity, notes, onDone ->
+                                        viewModel.proposeChatMeetup(
+                                            activeRoom,
+                                            park,
+                                            scheduledAtMillis,
+                                            activity,
+                                            notes,
+                                            onComplete = onDone
+                                        )
+                                    },
+                                    onRespondToProposal = { proposal, accept ->
+                                        viewModel.respondToChatMeetupProposal(activeRoom, proposal, accept)
+                                    },
+                                    onOpenFullMeetupSheet = {
+                                        onScheduleMeetupForMatch(activeRoom.toPetMatch(myUid))
+                                    },
+                                    onPayLinkLaunchError = {
+                                        viewModel.showMessageBanner("No browser or payment app found to open this link.")
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(state.data, key = { it.id }) { room ->
+                                MatchRoomCard(
+                                    room = room,
+                                    myUid = myUid,
+                                    isSelected = false,
+                                    onConfirmMutual = { viewModel.confirmMutualMatch(room.id) },
+                                    onOpenChat = { onOpenChat(room.id) },
+                                    onPlanMeetup = { onScheduleMeetupForMatch(room.toPetMatch(myUid)) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 600.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -275,6 +388,7 @@ private fun NotificationOptInBanner(
 private fun MatchRoomCard(
     room: MatchRoom,
     myUid: String,
+    isSelected: Boolean = false,
     onConfirmMutual: () -> Unit,
     onOpenChat: () -> Unit,
     onPlanMeetup: () -> Unit,
@@ -290,10 +404,14 @@ private fun MatchRoomCard(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
-            width = 1.dp,
-            color = if (room.mutualConfirmed) MeadowSage.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+            width = if (isSelected) 2.dp else 1.dp,
+            color = when {
+                isSelected -> MaterialTheme.colorScheme.primary
+                room.mutualConfirmed -> MeadowSage.copy(alpha = 0.45f)
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
         ),
-        shadowElevation = 2.dp,
+        shadowElevation = if (isSelected) 4.dp else 2.dp,
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(16.dp)) {

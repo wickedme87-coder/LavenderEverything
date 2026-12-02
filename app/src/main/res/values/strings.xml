@@ -12,4 +12,19 @@
     <string name="walk_location_rationale">Enable precise location so PawMates can record your pet\'s live walk route, duration, and distance.</string>
     <string name="pay_link_title">Pet Care &amp; Tip Pay Link</string>
     <string name="pay_link_subtitle">Add an HTTPS link (Stripe, PayPal.me, Venmo, or Cash App) for in-person dog walking, pet sitting, or meetup splits.</string>
+    <string name="pet_profile_title">My Pet Profile</string>
+    <string name="pet_profile_matching_preview">Matching Card Preview</string>
+    <string name="pet_profile_description_hint">Shown to nearby owners on your matching card.</string>
+    <string name="subscription_card_title">PawMates+ Membership</string>
+    <string name="subscription_sheet_title">Choose Your PawMates+ Plan</string>
+    <string name="subscription_renewal_disclosure">Subscriptions are billed through Google Play and auto-renew at the selected weekly, monthly, or yearly cadence unless canceled at least 24 hours before renewal in Google Play.</string>
+    <string name="fine_location_dialog_title">Enable Precise Location for Local Matches</string>
+    <string name="fine_location_dialog_body">PawMates uses your foreground GPS location to measure exact playmate distances, center the nearby map, and highlight local dog parks around you.</string>
+    <string name="fine_location_denied_title">Location Access Needed for Local Matches</string>
+    <string name="fine_location_approx_title">Upgrade to Precise Location</string>
+    <string name="chat_live_badge">Live</string>
+    <string name="chat_confirm_to_unlock">Confirm Mutual Match to Chat</string>
+    <string name="chat_propose_meetup_title">Propose Park Playdate</string>
+    <string name="chat_delete_message_title">Delete message?</string>
+    <string name="chat_delete_message_body">This removes the message from the playdate conversation for both pet owners.</string>
 </resources>

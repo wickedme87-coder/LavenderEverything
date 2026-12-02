@@ -52,7 +52,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.util.Consumer
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -64,6 +67,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.billing.PawMatesBillingManager
 import com.example.data.model.DogPark
 import com.example.data.model.PetMatch
 import com.example.data.repository.PawMatesRepository
@@ -222,6 +226,26 @@ private fun AuthenticatedShell(
             }
         }
     )
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val billingManager = remember(context.applicationContext) {
+        PawMatesBillingManager(context.applicationContext)
+    }
+
+    DisposableEffect(billingManager, lifecycleOwner) {
+        billingManager.startConnection()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                billingManager.refresh()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            billingManager.destroy()
+        }
+    }
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -448,7 +472,8 @@ private fun AuthenticatedShell(
                                 viewModel = viewModel,
                                 userDisplayName = userDisplayName,
                                 userEmail = userEmail,
-                                onSignOut = onSignOut
+                                onSignOut = onSignOut,
+                                billingManager = billingManager
                             )
                         }
                         composable(

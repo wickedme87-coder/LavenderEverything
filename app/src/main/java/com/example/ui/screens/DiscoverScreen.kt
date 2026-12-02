@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -75,6 +76,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -98,9 +100,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.location.GeoPoint
 import com.example.data.location.LocationAndParksService
+import com.example.data.location.LocationPermissionLevel
 import com.example.data.model.DiscoveryFilters
 import com.example.data.model.DogPark
 import com.example.data.model.EnergyLevel
@@ -113,6 +120,9 @@ import com.example.data.model.PlayActivity
 import com.example.data.model.SavedPet
 import com.example.ui.components.BreedArchetype
 import com.example.ui.components.BreedSilhouetteIcon
+import com.example.ui.components.FineLocationDeniedDialog
+import com.example.ui.components.FineLocationRationaleDialog
+import com.example.ui.components.FineLocationUpgradeBanner
 import com.example.ui.components.InteractiveVicinityMap
 import com.example.ui.components.PetPhotoImage
 import com.example.ui.components.PlayStyleVisual
@@ -139,8 +149,10 @@ fun DiscoverScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val currentLocation by viewModel.currentLocation.collectAsStateWithLifecycle()
-    val hasLocationPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
+    val hasFineLocationPermission by viewModel.hasFineLocationPermission.collectAsStateWithLifecycle()
+    val locationPermissionLevel by viewModel.locationPermissionLevel.collectAsStateWithLifecycle()
     val discoverMode by viewModel.discoverMode.collectAsStateWithLifecycle()
     val filters by viewModel.filters.collectAsStateWithLifecycle()
     val nearbyPetsState by viewModel.nearbyPetsState.collectAsStateWithLifecycle()
@@ -160,14 +172,69 @@ fun DiscoverScreen(
     var selectedCandidateSheet by remember { mutableStateOf<Pair<NearbyPetCandidate, String?>?>(null) }
     var showAllSavedSheet by remember { mutableStateOf(false) }
 
-    val locationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    var showFineLocationRationaleDialog by rememberSaveable { mutableStateOf(false) }
+    var showFineLocationDeniedDialog by rememberSaveable { mutableStateOf(false) }
+    var deniedWasApproxOnly by rememberSaveable { mutableStateOf(false) }
+    var canRetrySystemPrompt by rememberSaveable { mutableStateOf(true) }
+    var fineLocationBannerDismissed by rememberSaveable { mutableStateOf(false) }
+    var hasAutoPromptedLocation by rememberSaveable { mutableStateOf(false) }
+
+    val locationPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val fineGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        val coarseGranted = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         viewModel.refreshLocation(context)
+        if (fineGranted) {
+            showFineLocationRationaleDialog = false
+            showFineLocationDeniedDialog = false
+            viewModel.showMessageBanner("Precise location enabled for finding local matches!")
+        } else {
+            val activity = context as? Activity
+            deniedWasApproxOnly = coarseGranted
+            canRetrySystemPrompt = activity?.let {
+                ActivityCompat.shouldShowRequestPermissionRationale(
+                    it,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            } ?: true
+            showFineLocationDeniedDialog = true
+        }
+    }
+
+    fun launchSystemFineLocationPrompt() {
+        locationPermissionsLauncher.launch(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            )
+        )
+    }
+
+    fun requestFineLocationForMatches() {
+        if (hasFineLocationPermission) {
+            viewModel.refreshLocation(context)
+        } else {
+            showFineLocationRationaleDialog = true
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshLocation(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
         viewModel.refreshLocation(context)
+        if (!LocationAndParksService.hasFineLocationPermission(context) && !hasAutoPromptedLocation) {
+            hasAutoPromptedLocation = true
+            showFineLocationRationaleDialog = true
+        }
     }
 
     Column(
@@ -192,28 +259,29 @@ fun DiscoverScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clickable {
-                            if (!hasLocationPermission) {
-                                locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                            } else {
-                                viewModel.refreshLocation(context)
-                            }
-                        }
+                        .clickable { requestFineLocationForMatches() }
                         .padding(vertical = 2.dp)
                         .testTag("location_status_row")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.LocationOn,
                         contentDescription = "Location status",
-                        tint = if (currentLocation.isLiveGps) MeadowSage else MaterialTheme.colorScheme.primary,
+                        tint = if (currentLocation.isLiveGps && hasFineLocationPermission) {
+                            MeadowSage
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (currentLocation.isLiveGps) {
-                            "Live GPS • Within ${filters.maxDistanceKm.roundToInt()} km"
-                        } else {
-                            "${currentLocation.neighborhoodLabel} • Tap for GPS"
+                        text = when {
+                            currentLocation.isLiveGps && hasFineLocationPermission ->
+                                "Precise GPS • Within ${filters.maxDistanceKm.roundToInt()} km"
+                            currentLocation.isLiveGps ->
+                                "Approx GPS • Tap for Precise"
+                            else ->
+                                "${currentLocation.neighborhoodLabel} • Tap for GPS"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -263,6 +331,15 @@ fun DiscoverScreen(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (locationPermissionLevel != LocationPermissionLevel.PRECISE && !fineLocationBannerDismissed) {
+            FineLocationUpgradeBanner(
+                permissionLevel = locationPermissionLevel,
+                onRequestFineLocation = { requestFineLocationForMatches() },
+                onDismiss = { fineLocationBannerDismissed = true }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
 
         // Firestore-personalized Recommended for You section at the top of Discovery
         val recommendationFeed = (recommendationsState as? UiState.Success)?.data
@@ -359,11 +436,7 @@ fun DiscoverScreen(
                                 selectedParkForPreview = park
                             },
                             onRecenterRequest = {
-                                if (!hasLocationPermission) {
-                                    locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                } else {
-                                    viewModel.refreshLocation(context)
-                                }
+                                requestFineLocationForMatches()
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -536,6 +609,37 @@ fun DiscoverScreen(
             onScheduleMeetup = {
                 viewModel.dismissMatchCelebration()
                 onOpenScheduleMeetup(room.toPetMatch(myUid), nearbyParks.firstOrNull())
+            }
+        )
+    }
+
+    if (showFineLocationRationaleDialog) {
+        FineLocationRationaleDialog(
+            isUpgradeFromApproximate = locationPermissionLevel == LocationPermissionLevel.APPROXIMATE,
+            onConfirmAllow = {
+                showFineLocationRationaleDialog = false
+                launchSystemFineLocationPrompt()
+            },
+            onDismiss = {
+                showFineLocationRationaleDialog = false
+            }
+        )
+    }
+
+    if (showFineLocationDeniedDialog) {
+        FineLocationDeniedDialog(
+            isApproximateOnly = deniedWasApproxOnly,
+            canRetrySystemPrompt = canRetrySystemPrompt,
+            onRetryPermission = {
+                showFineLocationDeniedDialog = false
+                launchSystemFineLocationPrompt()
+            },
+            onOpenSettings = {
+                showFineLocationDeniedDialog = false
+                LocationAndParksService.openAppLocationSettings(context)
+            },
+            onDismiss = {
+                showFineLocationDeniedDialog = false
             }
         )
     }

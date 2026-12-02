@@ -593,6 +593,32 @@ class PawMatesRepository(
         }
     }
 
+    suspend fun deleteMyPet(petId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pets/$petId"
+        return try {
+            val uid = requireUserId()
+            val safePetId = petId.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(128)
+            require(safePetId.isNotBlank()) { "Pet ID is required" }
+
+            val petRef = db.collection("users").document(uid).collection("pets").document(safePetId)
+            docPath = petRef.path
+            petRef.delete().await()
+
+            val discoveryRef = db.collection("discovery_pets").document(safePetId)
+            docPath = discoveryRef.path
+            val discoverySnap = discoveryRef.get().await()
+            if (discoverySnap.exists() && discoverySnap.getString("ownerId") == uid) {
+                discoveryRef.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun recordSwipeAndMaybeMatch(
         candidate: NearbyPetCandidate,
         action: String,
